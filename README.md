@@ -28,7 +28,7 @@ Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de un
 
 1. Abrir `plantilla/plantilla_isr_intereses.xlsx`.
 2. Leer **Inicio y guía**.
-3. Capturar las constancias en **Captura de constancias** (cedlas amarillas).
+3. Capturar las constancias en **Captura de constancias** (celdas amarillas).
 4. Revisar las seis hojas de escenarios y el **Comparador de escenarios**.
 5. Ejecutar las pruebas descritas en **Pruebas y validación**.
 
@@ -45,3 +45,49 @@ uv pip install --python .venv/bin/python -r scripts/requirements.txt
 ## Configuración de OpenCode
 
 `opencode.jsonc` define el agente por defecto (`coordinator`) y el servidor MCP local `excel`. Los cambios se recargan con `/reload`. Para comprobar el MCP: `opencode mcp list`.
+
+## Fuentes oficiales y de referencia
+
+Verificación: 29/11/2026. Los PDF en `fuentes/oficiales/` y `fuentes/transcripcion/` son **referencia local** y no se versionan (reglas en `.gitignore`).
+
+### Fuentes verificadas
+
+| Fuente | Uso en el modelo | URL oficial |
+|---|---|---|
+| LISR consolidada (última reforma aplicable a 2025/2026: DOF 01-04-2024) | Arts. 8, 93, 133–136, 150, 151, 152, 113-E a 113-J | https://www.diputados.gob.mx/LeyesBiblio/pdf/LISR.pdf |
+| Ficha de reformas de la LISR (incluye decreto DOF 13-11-2026) | Control de texto vigente vs. texto futuro | https://www.diputados.gob.mx/LeyesBiblio/ref/lisr.htm |
+| Decreto de reforma LISR, DOF 13-11-2026 | No modifica arts. 93/134/135/150; vigencia 01-01-2027 | https://sidof.segob.gob.mx/notas/5803758 |
+| LIF 2025 (abrogada 01-01-2026) | Art. 21: retención anual 0.50 % | https://www.diputados.gob.mx/LeyesBiblio/abro/lif_2025/Ley_de_Ingresos_2025-Abro.pdf |
+| LIF 2026 | Art. 24: retención anual 0.90 % | https://www.diputados.gob.mx/LeyesBiblio/pdf/LIF_2026.pdf |
+| Ficha LIF 2026 | Publicación DOF 07-11-2025, sin reforma en 2026 | https://www.diputados.gob.mx/LeyesBiblio/ref/lif_2026.htm |
+| RMF 2025 | Capítulos 3.13, 3.16 y 3.17 | https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2025/rmf/rmf/RMF_2025-30122024.pdf |
+| Anexo 8 RMF 2025 | Tarifa anual 2025 (11 tramos) | https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2025/rmf/anexos/Anexo8_RMF2025-30122024.pdf |
+| RMF 2026 | Capítulos 3.13, 3.16 y 3.17 | https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/rmf/RMF_2026-DOF-28122025.pdf |
+| Anexo 8 RMF 2026 | Tarifa anual 2026 (11 tramos) | https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/documentos2026/rmf/anexos/Anexo-8-RMF-2026_DOF-28122025.pdf |
+| DOF de anexos RMF 2026 | Publicación original de las tarifas | https://dof.gob.mx/nota_detalle_popup.php?codigo=5777219 |
+| INEGI, boletín UMA 2025 | UMA diaria $113.14 / anual $41,273.52 | https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2025/uma/uma2025.pdf |
+| INEGI, boletín UMA 2026 | UMA diaria $117.31 / anual $42,794.64 | https://www.inegi.org.mx/contenidos/saladeprensa/boletines/2026/uma/uma2026.pdf |
+
+### Fuentes pendientes de incorporar
+
+| Fuente | Para qué | Dónde localizarla |
+|---|---|---|
+| Reglamento de la LISR, art. 96 | Agrupación de cuentas por entidad legal (hoy con fuente secundaria) | Índice Cámara: https://www.diputados.gob.mx/LeyesBiblio/index.htm · DOF: https://sidof.segob.gob.mx/busquedaAvanzada/busqueda |
+| RMF 2025, modificaciones 1a–5a | Cotejo completo del ejercicio 2025 (se tiene la 6a) | Índice SAT: https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/ |
+| RMF 2026, modificaciones 1a–3a | Cotejo completo del ejercicio 2026 (se tiene la 4a) | Índice SAT: https://www.sat.gob.mx/minisitio/NormatividadRMFyRGCE/ |
+| DOF de las resoluciones originales de las RMF 2025 y 2026 | Sustentación legal (el SAT advierte que su portal es referencia) | DOF: https://sidof.segob.gob.mx/busquedaAvanzada/busqueda |
+
+Estos puntos permanecen como **“Pendiente de validar”** en `docs/estado_validacion.md` y no se automatizan.
+
+### Skills SDD instaladas desde skills.sh
+
+- **spec-driven-development** — https://www.skills.sh/addyosmani/agent-skills/spec-driven-development · repositorio: https://github.com/addyosmani/agent-skills
+- **accessibility** (WCAG 2.2) — https://www.skills.sh/addyosmani/web-quality-skills/accessibility · repositorio: https://github.com/addyosmani/web-quality-skills
+- **excel-accessibility** — adaptación local complementaria para el libro de Excel (`.opencode/skills/excel-accessibility/SKILL.md`).
+
+Instalación equivalente (si `npx` está disponible):
+
+```sh
+npx skills add https://github.com/addyosmani/agent-skills --skill spec-driven-development
+npx skills add https://github.com/addyosmani/web-quality-skills --skill accessibility
+```
