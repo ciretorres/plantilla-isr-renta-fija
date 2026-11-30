@@ -1,0 +1,10 @@
+id,caso,ejercicio,parametros,esperado
+T01,Exencion por debajo,2025,"elegible=si;saldo=180000;limite=206367.60",Potencialmente exento
+T02,Exencion en el limite,2025,"elegible=si;saldo=206367.60;limite=206367.60",Potencialmente exento
+T03,Exencion por encima,2025,"elegible=si;saldo=300000;limite=206367.60",No cumple condición de exención
+T04,Saldo a favor,2025,"isr=1000;creditos=1500",0|500
+T05,Saldo a cargo,2025,"isr=2000;creditos=1500",500|0
+T06,Pérdida por inflación,2025,"nominal=1000;saldo=200000;ipc_ini=100;ipc_fin=101",-1000|2000
+T07,Pago definitivo,2026,"ingresos=95000;limite=100000",Posible pago definitivo
+T08,RESICO mas intereses,2026,"ingresos_resico=500000;intereses=30000",Independiente
+T09,Cambio de ejercicio,2026,"base=100000",Tasa 0.90 por ciento
