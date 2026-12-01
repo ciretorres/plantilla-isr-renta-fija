@@ -11,3 +11,14 @@ __pycache__/
 fuentes/oficiales/*.pdf
 fuentes/transcripcion/*.pdf
 fuentes/transcripcion/*.odt
+
+# Constancias y estados personales (datos fiscales sensibles)
+entradas/constancias/
+entradas/estados_de_cuenta/
+
+docs/constancias_2025.md
+
+# Archivos temporales/bloqueos de Excel
+plantilla/*.xlsx
+plantilla/* copy.xlsx
+plantilla/.~lock*

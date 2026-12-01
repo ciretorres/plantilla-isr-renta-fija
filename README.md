@@ -1,6 +1,6 @@
 # plantilla-isr-renta-fija
 
-Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de una persona física por intereses recibidos de SOFIPOS y otras inversiones de renta fija en los ejercicios 2025 y 2026.
+Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de una persona física por intereses recibidos de SOFIPOS y otras inversiones de renta fija.
 
 > **No es una declaración oficial ni asesoría fiscal individual.** Es una herramienta de simulación. Ver [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -15,7 +15,7 @@ Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de un
 | Ruta | Contenido |
 |---|---|
 | `plantilla/plantilla_isr_intereses.xlsx` | Libro generado (autocontenido, sin macros ni enlaces externos) |
-| `docs/` | Matriz jurídica, parámetros, arquitectura, guía de uso, pruebas y limitaciones |
+| `docs/` | Matriz jurídica, parámetros, arquitectura, guía de uso, pruebas, limitaciones y extracción de constancias 2025 (`constancias_2025.md`) |
 | `specs/` | Especificación SDD aprobada |
 | `scripts/build_workbook.py` | Generador reproducible del libro con `openpyxl` |
 | `scripts/verify_workbook.py` | Auditoría de fórmulas, errores y enlaces |
@@ -45,6 +45,25 @@ uv pip install --python .venv/bin/python -r scripts/requirements.txt
 ## Configuración de OpenCode
 
 `opencode.jsonc` define el agente por defecto (`coordinator`) y el servidor MCP local `excel`. Los cambios se recargan con `/reload`. Para comprobar el MCP: `opencode mcp list`.
+
+## Flujo SDD (spec-driven-development)
+
+El repositorio usa la skill oficial `spec-driven-development` con cuatro fases y gates humanos:
+
+```
+coordinator → spec.md (aprobada por ti)
+   → planner → tasks/plan.md + tasks/todo.md
+   → implementer → una tarea por turno (TDD)
+   → reviewer → auditoría sin edición
+```
+
+- **`specs/spec-isr-intereses.md`**: especificación con objetivos, comandos, estructura, pruebas, límites y criterios.
+- **`tasks/plan.md`**: plan técnico con dependencias, orden, riesgos y checkpoints.
+- **`tasks/todo.md`**: tareas con criterio de aceptación, verificación y archivos tocados.
+- **Agentes** en `.opencode/agents/`: `coordinator`, `planner`, `implementer`, `reviewer`.
+- **Skills** en `.opencode/skills/`: las seis skills SDD más `excel-accessibility` (adaptación local).
+
+Regla de oro: no se avanza de fase sin aprobación humana, y ninguna regla marcada como “Pendiente de validar” en `docs/estado_validacion.md` se automatiza.
 
 ## Fuentes oficiales y de referencia
 
