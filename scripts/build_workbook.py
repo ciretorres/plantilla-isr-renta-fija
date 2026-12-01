@@ -341,6 +341,36 @@ CABECERA_CAPTURA = [
     "Documento fuente", "Notas", "Faltante (fórmula)", "Estado (fórmula)",
 ]
 
+# Datos extraídos de las constancias 2025. Las columnas Q, R, Z y AA son fórmulas.
+CONSTANCIAS_2025 = [
+    {"A": 1, "B": 2025, "C": "NU México Financiera", "D": "SOFIPO", "E": "Inversión SOFIPO",
+     "F": "MXN", "H": 125492.67, "I": "Sí", "J": 12130.49, "L": 7536.82, "M": "No",
+     "S": 12130.49, "T": 0.00, "U": 0.00, "W": "No", "X": "2025_NU_constancia.xml",
+     "Y": "Pérdida 52.97. Saldo promedio 125492.67 = promedio de 12 promedios mensuales ponderado por días (365). Fuente: entradas/estados_de_cuenta/2025/2025MM_NU_estado.pdf"},
+    {"A": 2, "B": 2025, "C": "Stori México", "D": "SOFIPO", "E": "Inversión SOFIPO",
+     "F": "MXN", "H": 384393.80, "I": "Sí", "J": 2899.99, "L": 0.00, "M": "No",
+     "S": 2899.99, "T": 0.00, "U": 0.00, "W": "No", "X": "2025_Stori_constancia.xml",
+     "Y": "Saldo promedio 384393.80 reconstruido de movimientos diarios de los XML de Cuenta+ (365 días). El contribuyente considera que la constancia única incluye Cuenta+ e Inversión+; no hay mención expresa de Inversión+ en la constancia: requiere confirmación con la institución. XML de Inversión+ resultó idéntico al de Cuenta+"},
+    {"A": 3, "B": 2025, "C": "Crediclub", "D": "SOFIPO", "E": "Inversión SOFIPO",
+     "F": "MXN", "I": "No", "J": 3710.51, "L": 1788.68, "M": "No",
+     "S": 3566.48, "T": 0.00, "U": 144.03, "W": "No", "X": "2025_Crediclub_constancia.xml",
+     "Y": "Reporta exento y gravado. No se pudo extraer de forma confiable el saldo promedio diario de los estados PDF (README con RFC). Requiere revisión; ajuste derivado 1921.83"},
+    {"A": 4, "B": 2025, "C": "UALA, S.A., Banca Múltiple", "D": "Banco", "E": "Depósito de ahorro",
+     "F": "MXN", "H": 28678.80, "I": "Sí", "J": 2164.46, "L": 2164.46, "M": "No",
+     "S": 2164.46, "T": 0.00, "U": 0.00, "W": "No", "X": "2025_UALA_constancia.xml",
+     "Y": "Saldo promedio 28678.80 = promedio ponderado por días de 8 estados mensuales disponibles (243 días); septiembre no se pudo extraer. Valor parcial, requiere validación"},
+    {"A": 5, "B": 2025, "C": "Mercado Pago (Grupo Bursátil Mexicano, Casa de Bolsa)",
+     "D": "Casa de bolsa", "E": "Otro", "F": "MXN", "I": "No", "J": 1619.51,
+     "L": 821.74, "M": "No", "S": 30.92, "T": 104.43, "U": 0.00, "W": "No",
+     "X": "2025_MercadoPago_constancia.xml",
+     "Y": "Casa de bolsa: fuera del Art. 93 XX; ISR retenido 104.43 como crédito. Los estados solo traen saldo inicial/final, no promedio diario"},
+    {"A": 6, "B": 2025, "C": "Didi (J.P. Sofiexpress, S.A. de C.V., SOFIPO)",
+     "D": "SOFIPO", "E": "Inversión SOFIPO", "F": "MXN", "H": 82346.55, "I": "Sí", "J": 6068.62,
+     "L": 4346.08, "M": "No", "T": 0.00, "U": 0.00, "W": "No",
+     "X": "2025_Didi_constancia.pdf",
+     "Y": "Solo PDF: exento y gravado no reportados. Saldo promedio 82346.55 = promedio de 7 estados mensuales ponderado por días activos (junio-diciembre, 214 días); ajuste derivado 1722.54"},
+]
+
 
 def hoja_captura(wb):
     ws = wb.create_sheet("Captura de constancias")
@@ -356,6 +386,9 @@ def hoja_captura(wb):
             ws.cell(r, c)
             estilo(ws, f"{get_column_letter(c)}{r}", AMARILLO,
                    formato='"$"#,##0.00' if c in (7, 8, 10, 11, 12, 14, 17, 18, 19, 20, 21) else None)
+        datos = CONSTANCIAS_2025[r - 5] if r - 5 < len(CONSTANCIAS_2025) else {}
+        for col, valor in datos.items():
+            ws[f"{col}{r}"] = valor
         ws[f"Z{r}"] = (f'=IF(B{r}="","Ejercicio; ","")&IF(C{r}="","Institución; ","")&'
                        f'IF(D{r}="","Tipo; ","")&IF(E{r}="","Instrumento; ","")&'
                        f'IF(NOT(ISNUMBER(H{r})),"Saldo promedio; ","")&'

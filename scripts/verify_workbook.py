@@ -64,6 +64,21 @@ def main():
         errores.append("Las celdas de captura no están desbloqueadas")
     if not captura["Z5"].value.startswith("="):
         errores.append("Falta el control de datos faltantes")
+    if captura["C5"].value != "NU México Financiera":
+        errores.append("La captura no contiene la constancia de NU")
+    if abs(captura["J5"].value - 12130.49) > 0.001:
+        errores.append("Interés nominal de NU incorrecto")
+    if abs(captura["L5"].value - 7536.82) > 0.001:
+        errores.append("Interés real de NU incorrecto")
+    if "Didi" not in str(captura["C10"].value):
+        errores.append("Falta la constancia de Didi")
+    for coord, esperado in [("H5", 125492.67), ("H6", 384393.80), ("H10", 82346.55)]:
+        if abs(captura[coord].value - esperado) > 0.01:
+            errores.append(f"Saldo promedio incorrecto en {coord}")
+    if captura["I7"].value != "No":
+        errores.append("Crediclub no debe marcar saldo promedio reportado")
+    if not (ROOT / "docs" / "constancias_2025.md").exists():
+        errores.append("Falta docs/constancias_2025.md")
 
     print(f"Hojas: {len(nombres)} | Fórmulas nativas: {n_formulas}")
     if errores:

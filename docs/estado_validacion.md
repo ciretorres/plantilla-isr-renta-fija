@@ -22,3 +22,6 @@
 | Sociedades financieras comunitarias | No figuran en el Art. 93 XX | Clasificación = "Requiere revisión" |
 | Facilidad $20,000 para 2026 | No publicada aún (dependería de RMF 2027) | No trasladar de 2025 |
 | Criterios SAT específicos sobre acreditamiento | No localizados en fuente primaria | Retención como pago provisional conforme al Art. 152; discrepancy se marca "Requiere revisión" |
+| Constancia única de Stori (Cuenta+ e Inversión+) | El contribuyente considera que la constancia incluye ambos productos; el PDF solo menciona Cuenta+ y el XML de Inversión+ es idéntico al de Cuenta+ | Un sola fila de intereses; saldo promedio agrupado por entidad legal; nota de "requiere confirmación con la institución" |
+| Saldo promedio diario calculado de estados mensuales | NU: 12 promedios ponderados por días (365); Didi: 7 meses activos (214 días); Stori: reconstrucción de movimientos diarios (365); UALA: solo 8 meses extraíbles (243 días) | Se captura con nota del método y días; UALA se marca como parcial |
+| Saldo promedio de Crediclub y Mercado Pago | No se pudo extraer de forma confiable / no reportado | Se deja vacío y la clasificación queda "Requiere revisión" |
