@@ -13,18 +13,33 @@
 - Regla 3.16.13 vigente solo hasta 31-12-2025.
 - Reforma LISR del DOF 13-11-2026: no toca los artículos sustantivos y entra en vigor el 01-01-2027.
 
+## Resueltos / criterio implementado (Fase 3, C1–C2)
+
+Estos puntos salen de "Pendiente de validar": ya tienen sustento normativo documentado en `docs/matriz_juridica.md` y, en el caso de la conversión UMA, también en `docs/parametros.md`. No implican fórmulas ni controles nuevos.
+
+| Punto | Estado y nota de fuente | Tratamiento en el libro |
+|---|---|---|
+| Equivalencia "5 salarios mínimos del DF elevados al año = 5 UMA anuales" para SOFIPO/SOCAP | **Cerrada.** Tercer transitorio del decreto de desindexación del salario mínimo (DOF 27-ene-2016): las referencias al salario mínimo se entienden hechas a la UMA. Límite = 5 × UMA anual: $206,367.60 (2025) y $213,973.20 (2026). [URL propuesta — **por verificar**](https://www.dof.gob.mx/nota_detalle.php?codigo=5432518&fecha=27/01/2016); código de nota no confirmado desde este entorno, no se inventa uno. Fecha de verificación registrada en C1/C2: 29/11/2026 | Valores informativos conforme al límite verificado; sin dictamen automático de "Exento" y sin prorrateo del excedente. No se agregó ninguna fórmula ni control nuevo |
+| Agrupación de saldos por entidad legal | **Resuelta.** Art. 96 del Reglamento de la LISR, citado por **fuente secundaria**; cotejar con el texto oficial del DOF si se exige fuente primaria estricta | Agrupar por entidad legal; nunca sumar globalmente SOFIPO jurídicamente distintas; nota visible |
+| SOFIPO jurídicamente distintas | **Criterio implementado:** evaluación por entidad legal, sin agregación global entre sociedades distintas. Misma nota de fuente secundaria del Art. 96 del Reglamento de la LISR, sujeta a cotejo con el texto oficial del DOF si se exige fuente primaria estricta | Sin agregación global; sin gravamen proporcional; sin dictamen automático |
+
+## Advertencias acordadas (sin fórmula ni dictamen automático)
+
+- **Exceso del límite SOFIPO — única advertencia interpretativa.** Cuando el saldo promedio diario de una entidad supera 5 × UMA anual, no se aplica gravamen proporcional sobre el excedente ni prorrateo: la regla bancaria de la RMF 3.16.6 ("la parte que exceda", inc. a) no se traslada por analogía a SOFIPO/SOCAP. Solo nota/advertencia; sin fórmula nueva, sin control nuevo y sin dictamen automático.
+- **Nu — etapa SOFIPO y etapa como banco desde el 6 de agosto de 2026.** La fecha es la reportada y está marcada como **requiere verificación con fuente oficial**. Solo nota textual: ninguna lógica altera el régimen ni automatiza el cambio de clasificación. Esta es una advertencia de verificación documental; la única zona interpretativa sigue siendo el exceso del límite SOFIPO.
+
 ## Pendiente de validar (no se automatiza)
 
 | Punto | Situación | Tratamiento en el libro |
 |---|---|---|
-| Equivalencia "5 salarios mínimos del DF elevados al año = 5 UMA anuales" para SOFIPO/SOCAP | La regla 3.16.6 de 5 UMA es literal solo para el inciso a) bancos | Valores informativos, sin dictamen automático de "Exento"; control editable "Aceptar interpretación UMA" en NO por defecto |
-| Agrupación de saldos | Art. 96 del Reglamento citado por fuente secundaria; no cotejado en fuente primaria | Agrupar por entidad legal; nunca sumar globalmente SOFIPO jurídicamente distintas; nota visible |
 | Sociedades financieras comunitarias | No figuran en el Art. 93 XX | Clasificación = "Requiere revisión" |
 | Facilidad $20,000 para 2026 | No publicada aún (dependería de RMF 2027) | No trasladar de 2025 |
 | Criterios SAT específicos sobre acreditamiento | No localizados en fuente primaria | Retención como pago provisional conforme al Art. 152; discrepancy se marca "Requiere revisión" |
 | Constancia única de una casa de bolsa con dos productos (cuenta e inversión) | El contribuyente considera que la constancia incluye ambos productos; el PDF solo menciona el producto de cuenta y el XML del producto de inversión es idéntico al del producto de cuenta | Una sola fila de intereses; saldo promedio agrupado por entidad legal; nota de "requiere confirmación con la institución" |
 | Saldo promedio diario calculado de estados mensuales | Una entidad con 12 promedios ponderados por días (365); otra con 7 meses activos (214 días); una casa de bolsa con reconstrucción de movimientos diarios (365); una SOFIPO con estados PDF no extraíbles: solo 8 meses extraíbles (243 días) | Se captura con nota del método y días; el caso de 8 meses se marca como parcial |
 | Saldo promedio de dos entidades sin datos extraíbles de forma confiable | No se pudo extraer de forma confiable / no reportado | Se deja vacío y la clasificación queda "Requiere revisión" |
+
+Los puntos de esta tabla siguen pendientes de validación profesional (H1); no se automatiza ninguno.
 
 ## Valoración de la columna "Diferencia constancia vs cálculo" (A4)
 

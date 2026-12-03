@@ -18,6 +18,17 @@ Fecha de verificación: 29/11/2026. Ningún valor de 2025 se copia a 2026 sin su
 | Facilidad anual asalariados | Intereses nominales ≤ $20,000 (RMF 3.17.11) | No asumir; revisar RMF 2027 | RMF 2026 |
 | Límite RESICO | $3,500,000 | $3,500,000 | LISR art. 113-E (el techo de $5,000,000 de la reforma 13-11-2026 aplica desde 2027) |
 
+## Sustento de la conversión salario mínimo → UMA (tercer transitorio, DOF 27-ene-2016)
+
+El tercer transitorio del decreto de desindexación del salario mínimo (DOF 27-ene-2016) establece que las referencias normativas al salario mínimo se entienden hechas a la Unidad de Medida y Actualización (UMA). Es el sustento de la conversión salario mínimo → UMA aplicada al límite de la exención de intereses de SOFIPO, que en la tabla «Generales» se expresa como 5 × UMA anual del ejercicio correspondiente. Esta sección solo añade el sustento normativo: no modifica la UMA diaria, mensual ni anual, el límite de 5 × UMA anual, las tasas, la base «capital» ni ninguna tarifa anual, mensual o de pagos provisionales ya verificada.
+
+- Fuente normativa: tercer transitorio del decreto de desindexación del salario mínimo, **DOF 27-ene-2016**.
+- URL del DOF: **por verificar**. No se confirma desde este entorno un código de nota, por lo que no se inventa uno; la URL propuesta quedó registrada con la misma cautela en `docs/matriz_juridica.md` (tarea C1).
+- Fecha de verificación registrada: **29/11/2026** (la misma asentada en `docs/matriz_juridica.md` para esta referencia). El cotejo de la URL del DOF permanece **por verificar**.
+- Estado del criterio: conversión salario mínimo → UMA **cerrada** (C1). Sin prorrateo ni gravamen proporcional automático del excedente del límite SOFIPO; ver `docs/estado_validacion.md`. No se automatiza ninguna regla pendiente.
+
+Las tasas de retención de la tabla «Generales» — 0.50 % (2025) y 0.90 % (2026), sobre capital — conservan como fuente las URLs de [LIF 2025 art. 21](https://www.diputados.gob.mx/LeyesBiblio/abro/lif_2025/Ley_de_Ingresos_2025-Abro.pdf) y [LIF 2026 art. 24](https://www.diputados.gob.mx/LeyesBiblio/pdf/LIF_2026.pdf), ya verificadas. Esta sección no las sustituye ni altera.
+
 ## Tarifa anual 2025 (Art. 152 / Anexo 8)
 
 | Límite inferior | Límite superior | Cuota fija | % marginal |

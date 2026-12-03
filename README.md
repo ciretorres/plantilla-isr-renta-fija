@@ -9,12 +9,13 @@ Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de un
 - ✅ Fase jurídica cerrada para los parámetros verificables.
 - ✅ Matriz jurídica con fuentes primarias: [docs/matriz_juridica.md](docs/matriz_juridica.md).
 - ⚠️ Reglas no confirmadas se muestran como **"Pendiente de validar"** y no se automatizan: [docs/estado_validacion.md](docs/estado_validacion.md).
+- ⏳ H1 (validación profesional de esos puntos) sigue **pendiente** y no se automatiza.
 
 ## Estructura
 
 | Ruta | Contenido |
 |---|---|
-| `plantilla/plantilla_isr_intereses.xlsx` | Libro generado (autocontenido, sin macros ni enlaces externos) |
+| `plantilla/plantilla_isr_intereses.xlsx` | Libro generado de 15 hojas (autocontenido, sin macros ni enlaces externos) |
 | `docs/` | Matriz jurídica, parámetros, arquitectura, guía de uso, pruebas, limitaciones y extracción de constancias 2025 (`constancias_2025.md`) |
 | `specs/` | Especificación SDD aprobada |
 | `scripts/build_workbook.py` | Generador reproducible del libro con `openpyxl` |
@@ -29,8 +30,17 @@ Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de un
 1. Abrir `plantilla/plantilla_isr_intereses.xlsx`.
 2. Leer **Inicio y guía**.
 3. Capturar las constancias en **Captura de constancias** (celdas amarillas).
-4. Revisar las seis hojas de escenarios y el **Comparador de escenarios**.
-5. Ejecutar las pruebas descritas en **Pruebas y validación**.
+4. Revisar **Catálogo de instituciones** (hoja 15) como referencia de entidad legal + periodo para la clasificación.
+5. Revisar las seis hojas de escenarios y el **Comparador de escenarios**.
+6. Ejecutar las pruebas descritas en **Pruebas y validación**.
+
+## Catálogo de instituciones (hoja 15)
+
+El libro tiene **15 hojas**. La hoja 15, **"Catálogo de instituciones"**, es una referencia de entidad legal + periodo para clasificar por entidad pagadora y vigencia, no por marca comercial. Sus campos son `Marca`, `Tipo`, `Entidad legal`, `RFC de la entidad`, `Vigencia desde`, `Vigencia hasta` y `Notas`; no calcula ISR ni dictamina exenciones.
+
+Los datos no confirmados (RFC, razón social exacta y fechas de vigencia) se dejan como **"Pendiente de completar"**: no se inventan valores ni se copian datos de constancias. La nota de Nu registra la etapa SOFIPO y la etapa como banco desde el 6 de agosto de 2026 (fecha reportada) como **"requiere verificación con fuente oficial"**; ninguna lógica altera el régimen ni automatiza el cambio de clasificación.
+
+La validación profesional (H1) de los puntos "Pendiente de validar" sigue pendiente y no se automatiza.
 
 ## Regenerar el libro
 
