@@ -18,6 +18,9 @@ entradas/estados_de_cuenta/
 
 docs/constancias_2025.md
 
+# Libros generados con datos reales (solo local; no se versionan)
+salidas/
+
 # Archivos temporales/bloqueos de Excel
 plantilla/*.xlsx
 plantilla/* copy.xlsx

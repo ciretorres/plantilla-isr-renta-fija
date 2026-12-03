@@ -42,6 +42,48 @@ uv pip install --python .venv/bin/python -r scripts/requirements.txt
 .venv/bin/pytest -q
 ```
 
+## Flujo de generación local (datos personales)
+
+El generador `scripts/build_workbook.py` acepta `--data RUTA_CSV` y `--out RUTA_XLSX`. El CSV `entradas/constancias/2025/comparativa.example.csv` está **sanitizado y versionado**: usa la misma cabecera que el archivo real, con filas ficticias etiquetadas como "Ejemplo ilustrativo" y sin el identificador fiscal ni los montos reales.
+
+### Libro publicable (sin `--data`)
+
+Sin `--data`, el generador lee el CSV de ejemplo y escribe `plantilla/plantilla_isr_intereses.xlsx`: es el **libro publicable**, sin datos sensibles. Ese libro está ignorado por Git y se regenera con:
+
+```sh
+.venv/bin/python scripts/build_workbook.py
+.venv/bin/python scripts/verify_workbook.py
+```
+
+### Libro con datos reales (solo en local)
+
+Los datos personales se leen únicamente en local desde `entradas/constancias/2025/comparativa.csv` (carpeta ignorada). Para generar un libro con datos reales, indica `--data` y dirige la salida a `salidas/` (también ignorada):
+
+```sh
+.venv/bin/python scripts/build_workbook.py \
+  --data entradas/constancias/2025/comparativa.csv \
+  --out salidas/plantilla_isr_intereses_2025.xlsx
+```
+
+### Extracción de constancias en Markdown
+
+`docs/constancias_2025.md` es un archivo **local e ignorado**; se regenera con `scripts/render_constancias.py`, cuyos defaults son precisamente CSV real local → Markdown local:
+
+```sh
+.venv/bin/python scripts/render_constancias.py
+```
+
+La versión sanitizada y versionada es `docs/constancias_2025.example.md`.
+
+### Regla de privacidad
+
+Ningún PDF/XML/CSV real ni libro generado con datos reales se sube al repositorio: `entradas/constancias/`, `salidas/` y `docs/constancias_2025.md` están cubiertos por `.gitignore`. Para comprobar que no hay fugas, genera los patrones sensibles solo en local (nunca versionados) y revisa:
+
+```sh
+git status --porcelain
+git grep -n -f <patrones_locales>
+```
+
 ## Configuración de OpenCode
 
 `opencode.jsonc` define el agente por defecto (`coordinator`) y el servidor MCP local `excel`. Los cambios se recargan con `/reload`. Para comprobar el MCP: `opencode mcp list`.

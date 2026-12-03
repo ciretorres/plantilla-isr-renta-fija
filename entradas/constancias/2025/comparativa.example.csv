@@ -1,0 +1,4 @@
+institucion,tipo_institucion,producto,institucion_fuente,interes_nominal,interes_real,ajuste_inflacion_derivado,monto_exento_reportado,monto_gravado_reportado,isr_retenido,base_retencion,saldo_promedio_diario,documento
+Ejemplo ilustrativo - SOFIPO A,SOFIPO,Inversión SOFIPO (ejemplo ilustrativo),EJEMPLO ILUSTRATIVO A,1000,600,400,1000,0,0,0,10000,ejemplo_2025_institucion_A.xml
+Ejemplo ilustrativo - Banco B,Banco,Depósito de ahorro (ejemplo ilustrativo),EJEMPLO ILUSTRATIVO B,2000,2000,0,2000,0,0,0,20000,ejemplo_2025_institucion_B.xml
+Ejemplo ilustrativo - Casa de bolsa C,Casa de bolsa,Otro (ejemplo ilustrativo),EJEMPLO ILUSTRATIVO C,3000,1500,1500,0,3000,300,3000,30000,ejemplo_2025_institucion_C.pdf

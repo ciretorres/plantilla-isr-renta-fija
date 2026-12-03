@@ -1,4 +1,10 @@
-"""Auditoría estática del libro generado (sin abrir Excel)."""
+"""Auditoría estática del libro generado (sin abrir Excel).
+
+Solo comprueba estructura, fórmulas nativas, nombres de rango y parámetros
+fiscales públicos. No compara los datos capturados de las constancias con
+valores concretos: el libro puede generarse desde cualquier CSV con la misma
+cabecera.
+"""
 import sys
 from pathlib import Path
 
@@ -14,6 +20,70 @@ ESPERADAS = [
     "2026 Sueldos", "2026 Actividad empresarial", "Comparador de escenarios",
     "Pruebas y validación",
 ]
+
+NOMBRES_RANGO = [
+    "UMA2025_Anual", "UMA2026_Anual", "TasaRet2025", "TasaRet2026",
+    "Tarifa2025_LS", "Tarifa2026_LS",
+]
+
+# Parámetros públicos (fuentes oficiales), ajenos a las constancias.
+PARAMETROS = [
+    ("Parámetros fiscales 2025", "B7", 41273.52, 0.001, "UMA anual 2025 incorrecta"),
+    ("Parámetros fiscales 2026", "B7", 42794.64, 0.001, "UMA anual 2026 incorrecta"),
+    ("Parámetros fiscales 2025", "B9", 0.005, 1e-9, "Tasa 2025 incorrecta"),
+    ("Parámetros fiscales 2026", "B9", 0.009, 1e-9, "Tasa 2026 incorrecta"),
+    ("Parámetros fiscales 2026", "B19", 10135.11, 0.001, "Tarifa 2026 copiada de 2025"),
+]
+
+FILAS_CAPTURA = range(5, 35)
+
+
+def numero(celda):
+    """Valor numérico de una celda, o None si está vacía/no es número."""
+    valor = celda.value
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    return valor
+
+
+def texto(celda):
+    """Contenido de texto de una celda, seguro ante celdas vacías."""
+    valor = celda.value
+    return valor.strip() if isinstance(valor, str) else ""
+
+
+def es_formula(celda):
+    return texto(celda).startswith("=")
+
+
+def comprobar_parametros(wb, errores):
+    for hoja, coord, esperado, tolerancia, mensaje in PARAMETROS:
+        valor = numero(wb[hoja][coord])
+        if valor is None or abs(valor - esperado) > tolerancia:
+            errores.append(mensaje)
+
+
+def comprobar_captura(wb, errores):
+    captura = wb["Captura de constancias"]
+    if captura["B5"].protection.locked:
+        errores.append("Las celdas de captura no están desbloqueadas")
+    if numero(captura["B5"]) != 2025:
+        errores.append("El ejercicio de la primera fila de captura debe ser 2025")
+    if not texto(captura["C5"]):
+        errores.append("La primera fila de captura no tiene institución")
+
+    documentos = 0
+    for fila in FILAS_CAPTURA:
+        for col in ("Z", "AA", "Q", "R"):
+            if not es_formula(captura[f"{col}{fila}"]):
+                errores.append(
+                    f"Falta la fórmula nativa {col}{fila} en Captura de constancias")
+        if texto(captura[f"X{fila}"]):
+            documentos += 1
+            if not texto(captura[f"C{fila}"]):
+                errores.append(f"Documento fuente sin institución en la fila {fila}")
+    if documentos == 0:
+        errores.append("No hay filas con documento fuente en la captura")
 
 
 def main():
@@ -41,44 +111,14 @@ def main():
     if n_formulas < 500:
         errores.append(f"Muy pocas fórmulas nativas: {n_formulas}")
 
-    for nombre in ["UMA2025_Anual", "UMA2026_Anual", "TasaRet2025", "TasaRet2026",
-                   "Tarifa2025_LS", "Tarifa2026_LS"]:
+    for nombre in NOMBRES_RANGO:
         if nombre not in wb.defined_names:
             errores.append(f"Falta el nombre de rango: {nombre}")
 
-    p25 = wb["Parámetros fiscales 2025"]
-    p26 = wb["Parámetros fiscales 2026"]
-    if abs(p25["B7"].value - 41273.52) > 0.001:
-        errores.append("UMA anual 2025 incorrecta")
-    if abs(p26["B7"].value - 42794.64) > 0.001:
-        errores.append("UMA anual 2026 incorrecta")
-    if abs(p25["B9"].value - 0.005) > 1e-9:
-        errores.append("Tasa 2025 incorrecta")
-    if abs(p26["B9"].value - 0.009) > 1e-9:
-        errores.append("Tasa 2026 incorrecta")
-    if p26["B19"].value != 10135.11:
-        errores.append("Tarifa 2026 copiada de 2025")
-
-    captura = wb["Captura de constancias"]
-    if captura["B5"].protection.locked:
-        errores.append("Las celdas de captura no están desbloqueadas")
-    if not captura["Z5"].value.startswith("="):
-        errores.append("Falta el control de datos faltantes")
-    if captura["C5"].value != "NU México Financiera":
-        errores.append("La captura no contiene la constancia de NU")
-    if abs(captura["J5"].value - 12130.49) > 0.001:
-        errores.append("Interés nominal de NU incorrecto")
-    if abs(captura["L5"].value - 7536.82) > 0.001:
-        errores.append("Interés real de NU incorrecto")
-    if "Didi" not in str(captura["C10"].value):
-        errores.append("Falta la constancia de Didi")
-    for coord, esperado in [("H5", 125492.67), ("H6", 384393.80), ("H10", 82346.55)]:
-        if abs(captura[coord].value - esperado) > 0.01:
-            errores.append(f"Saldo promedio incorrecto en {coord}")
-    if captura["I7"].value != "No":
-        errores.append("Crediclub no debe marcar saldo promedio reportado")
-    if not (ROOT / "docs" / "constancias_2025.md").exists():
-        errores.append("Falta docs/constancias_2025.md")
+    comprobar_parametros(wb, errores)
+    comprobar_captura(wb, errores)
+    # El Markdown sanitizado se comprueba en la tarea que lo incorpora (P4);
+    # este verificador solo audita el libro.
 
     print(f"Hojas: {len(nombres)} | Fórmulas nativas: {n_formulas}")
     if errores:

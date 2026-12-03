@@ -4,6 +4,8 @@ Sin macros, sin enlaces externos y sin resultados pegados como valores.
 Las formulas estan en ingles (las almacena asi Excel) y se muestran traducidas
 en la interfaz en espanol.
 """
+import argparse
+import csv
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -15,6 +17,7 @@ from openpyxl.workbook.defined_name import DefinedName
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "plantilla" / "plantilla_isr_intereses.xlsx"
+DATA_EJEMPLO = ROOT / "entradas" / "constancias" / "2025" / "comparativa.example.csv"
 
 AMARILLO = "FFF2CC"
 AZUL = "DDEBF7"
@@ -252,6 +255,11 @@ def hoja_inicio(wb):
                                     "nominales ≤ $20,000."),
         ("FUENTES", "Ver hoja 'Matriz jurídica y criterios' y docs/matriz_juridica.md. "
                     "Verificación: 29/11/2026."),
+        ("PARCIALIDADES (RMF 3.17.3)", "Con impuesto a cargo se puede pagar el saldo hasta en seis "
+                    "parcialidades mensuales y sucesivas si la declaración se presenta en plazo y se paga "
+                    "la primera en plazo. Son forma de pago del saldo: NO disminuyen el ISR ni cambian la "
+                    "tarifa anual. La RMF aplicable depende del ejercicio de la declaración. Nota "
+                    "informativa: no automatiza ningún cálculo."),
     ]
     r = 3
     for titulo_bloque, texto in bloques:
@@ -264,6 +272,7 @@ def hoja_inicio(wb):
         ws[f"B{r}"].alignment = Alignment(wrap_text=True, vertical="top")
         ws.row_dimensions[r].height = 46
         r += 1
+    ws.row_dimensions[r - 1].height = 60  # La nota de parcialidades es más larga.
     ancho(ws, {"A": 26, "B": 24, "C": 24, "D": 24, "E": 24, "F": 24})
     return ws
 
@@ -341,38 +350,7 @@ CABECERA_CAPTURA = [
     "Documento fuente", "Notas", "Faltante (fórmula)", "Estado (fórmula)",
 ]
 
-# Datos extraídos de las constancias 2025. Las columnas Q, R, Z y AA son fórmulas.
-CONSTANCIAS_2025 = [
-    {"A": 1, "B": 2025, "C": "NU México Financiera", "D": "SOFIPO", "E": "Inversión SOFIPO",
-     "F": "MXN", "H": 125492.67, "I": "Sí", "J": 12130.49, "L": 7536.82, "M": "No",
-     "S": 12130.49, "T": 0.00, "U": 0.00, "W": "No", "X": "2025_NU_constancia.xml",
-     "Y": "Pérdida 52.97. Saldo promedio 125492.67 = promedio de 12 promedios mensuales ponderado por días (365). Fuente: entradas/estados_de_cuenta/2025/2025MM_NU_estado.pdf"},
-    {"A": 2, "B": 2025, "C": "Stori México", "D": "SOFIPO", "E": "Inversión SOFIPO",
-     "F": "MXN", "H": 384393.80, "I": "Sí", "J": 2899.99, "L": 0.00, "M": "No",
-     "S": 2899.99, "T": 0.00, "U": 0.00, "W": "No", "X": "2025_Stori_constancia.xml",
-     "Y": "Saldo promedio 384393.80 reconstruido de movimientos diarios de los XML de Cuenta+ (365 días). El contribuyente considera que la constancia única incluye Cuenta+ e Inversión+; no hay mención expresa de Inversión+ en la constancia: requiere confirmación con la institución. XML de Inversión+ resultó idéntico al de Cuenta+"},
-    {"A": 3, "B": 2025, "C": "Crediclub", "D": "SOFIPO", "E": "Inversión SOFIPO",
-     "F": "MXN", "I": "No", "J": 3710.51, "L": 1788.68, "M": "No",
-     "S": 3566.48, "T": 0.00, "U": 144.03, "W": "No", "X": "2025_Crediclub_constancia.xml",
-     "Y": "Reporta exento y gravado. No se pudo extraer de forma confiable el saldo promedio diario de los estados PDF (README con RFC). Requiere revisión; ajuste derivado 1921.83"},
-    {"A": 4, "B": 2025, "C": "UALA, S.A., Banca Múltiple", "D": "Banco", "E": "Depósito de ahorro",
-     "F": "MXN", "H": 28678.80, "I": "Sí", "J": 2164.46, "L": 2164.46, "M": "No",
-     "S": 2164.46, "T": 0.00, "U": 0.00, "W": "No", "X": "2025_UALA_constancia.xml",
-     "Y": "Saldo promedio 28678.80 = promedio ponderado por días de 8 estados mensuales disponibles (243 días); septiembre no se pudo extraer. Valor parcial, requiere validación"},
-    {"A": 5, "B": 2025, "C": "Mercado Pago (Grupo Bursátil Mexicano, Casa de Bolsa)",
-     "D": "Casa de bolsa", "E": "Otro", "F": "MXN", "I": "No", "J": 1619.51,
-     "L": 821.74, "M": "No", "S": 30.92, "T": 104.43, "U": 0.00, "W": "No",
-     "X": "2025_MercadoPago_constancia.xml",
-     "Y": "Casa de bolsa: fuera del Art. 93 XX; ISR retenido 104.43 como crédito. Los estados solo traen saldo inicial/final, no promedio diario"},
-    {"A": 6, "B": 2025, "C": "Didi (J.P. Sofiexpress, S.A. de C.V., SOFIPO)",
-     "D": "SOFIPO", "E": "Inversión SOFIPO", "F": "MXN", "H": 82346.55, "I": "Sí", "J": 6068.62,
-     "L": 4346.08, "M": "No", "T": 0.00, "U": 0.00, "W": "No",
-     "X": "2025_Didi_constancia.pdf",
-     "Y": "Solo PDF: exento y gravado no reportados. Saldo promedio 82346.55 = promedio de 7 estados mensuales ponderado por días activos (junio-diciembre, 214 días); ajuste derivado 1722.54"},
-]
-
-
-def hoja_captura(wb):
+def hoja_captura(wb, datos):
     ws = wb.create_sheet("Captura de constancias")
     titulo(ws, "Captura de constancias — una fila por institución / cuenta / instrumento", "AA1")
     ws["A2"] = "Amarillo = editable. No inventes datos: si faltan, escríbelos en Notas. La constancia prevalece sobre el cálculo."
@@ -386,8 +364,8 @@ def hoja_captura(wb):
             ws.cell(r, c)
             estilo(ws, f"{get_column_letter(c)}{r}", AMARILLO,
                    formato='"$"#,##0.00' if c in (7, 8, 10, 11, 12, 14, 17, 18, 19, 20, 21) else None)
-        datos = CONSTANCIAS_2025[r - 5] if r - 5 < len(CONSTANCIAS_2025) else {}
-        for col, valor in datos.items():
+        fila = datos[r - 5] if r - 5 < len(datos) else {}
+        for col, valor in fila.items():
             ws[f"{col}{r}"] = valor
         ws[f"Z{r}"] = (f'=IF(B{r}="","Ejercicio; ","")&IF(C{r}="","Institución; ","")&'
                        f'IF(D{r}="","Tipo; ","")&IF(E{r}="","Instrumento; ","")&'
@@ -677,13 +655,66 @@ def hoja_pruebas(wb):
     return ws
 
 
-def main():
+def _numero(valor):
+    """Convierte a float sin redondear; vacio se deja como celda vacia."""
+    if valor is None or str(valor).strip() == "":
+        return None
+    return float(valor)
+
+
+def leer_constancias(ruta_csv):
+    """Lee un CSV de comparativa y devuelve las filas de 'Captura de constancias'.
+
+    La ruta puede ser el CSV de ejemplo versionado o un CSV local ignorado.
+    Solo se mapean las columnas que el generador capturaba antes; se respetan
+    las formulas, las hojas y los nombres de rango del libro.
+    """
+    filas = []
+    with Path(ruta_csv).open(newline="", encoding="utf-8-sig") as fh:
+        for i, fila in enumerate(csv.DictReader(fh), 1):
+            saldo = _numero(fila.get("saldo_promedio_diario"))
+            filas.append({
+                "A": i,
+                "B": 2025,
+                "C": fila.get("institucion", ""),
+                "D": fila.get("tipo_institucion", ""),
+                "E": fila.get("producto", ""),
+                "F": "MXN",
+                "H": saldo,
+                "I": "Sí" if saldo is not None else "No",
+                "J": _numero(fila.get("interes_nominal")),
+                "L": _numero(fila.get("interes_real")),
+                "M": "No",
+                "S": _numero(fila.get("monto_exento_reportado")),
+                "T": _numero(fila.get("isr_retenido")),
+                "U": _numero(fila.get("base_retencion")),
+                "W": "No",
+                "X": fila.get("documento", ""),
+            })
+    return filas
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(
+        description="Genera el libro de ISR por intereses desde un CSV de constancias.")
+    parser.add_argument(
+        "--data", type=Path, default=DATA_EJEMPLO,
+        help="CSV de constancias (por defecto, el ejemplo sanitizado versionado).")
+    parser.add_argument(
+        "--out", type=Path, default=OUT,
+        help="Ruta del libro .xlsx a generar (por defecto, plantilla/plantilla_isr_intereses.xlsx).")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    datos = leer_constancias(args.data)
     wb = Workbook()
     hoja_inicio(wb)
     hoja_matriz(wb)
     hoja_parametros(wb, 2025)
     hoja_parametros(wb, 2026)
-    hoja_captura(wb)
+    hoja_captura(wb, datos)
     hoja_clasificacion(wb)
     for anio, regimen, ingresos, ded, prov, ret_emp, intereses, ret_int in ESCENARIOS:
         hoja_escenario(wb, anio, regimen, ingresos, ded, prov, ret_emp, intereses, ret_int)
@@ -703,9 +734,9 @@ def main():
         if ws.title == "Clasificación de inversiones":
             desbloquear(ws, ["B2"])
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(OUT)
-    print(f"Generado: {OUT} ({len(wb.worksheets)} hojas)")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    wb.save(args.out)
+    print(f"Generado: {args.out} ({len(wb.worksheets)} hojas) desde {args.data}")
 
 
 if __name__ == "__main__":

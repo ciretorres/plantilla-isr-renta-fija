@@ -1,46 +1,85 @@
-# Plan de implementación — plantilla ISR por intereses
+# Plan técnico — deltas de privacidad y parámetros Anexo 8
 
-Derivado de `specs/spec-isr-intereses.md` (aprobada). Este plan es la entrada de `tasks/todo.md`.
+Derivado de `specs/capability-map.md`, `specs/SPEC-privacidad-datos.md` y `specs/SPEC-parametros-anexo8.md` (aprobados por el humano). Los dos deltas son cambios sobre la spec base ya publicada e implementada `specs/spec-isr-intereses.md`; al final se integran en esa misma spec.
+
+Esta planificación **no escribe código ni modifica el libro `.xlsx`**: solo ordena tareas para las sesiones de implementación posteriores.
+
+## Estado previo (spec base)
+
+- `specs/spec-isr-intereses.md` ya está publicada; T01–T07 del plan anterior están completados.
+- T08 (validación profesional de puntos pendientes) sigue pendiente y **no es automatizable**: permanece como tarea humana.
+- `docs/estado_validacion.md` lista los puntos "Pendiente de validar": ninguno se convierte en automatización; solo se documenta su estado.
 
 ## Componentes y dependencias
 
-| Componente | Depende de | Entregable |
-|---|---|---|
-| Fase jurídica | Fuentes oficiales | `docs/matriz_juridica.md`, `docs/parametros.md`, `docs/estado_validacion.md` |
-| Especificación | Fase jurídica | `specs/spec-isr-intereses.md` |
-| Casos de prueba | Especificación | `tests/casos_prueba.csv`, `tests/test_calc.py` |
-| Lógica de cálculo | Casos de prueba | `scripts/calc.py` |
-| Parámetros del libro | Lógica + matriz | Hojas “Parámetros fiscales 2025/2026” |
-| Captura y clasificación | Parámetros | Hojas “Captura de constancias”, “Clasificación de inversiones” |
-| Escenarios | Captura + parámetros | Seis hojas de régimen/año |
-| Comparador y dashboard | Escenarios | “Comparador de escenarios” |
-| Pruebas del libro | Todo lo anterior | “Pruebas y validación”, `scripts/verify_workbook.py` |
-| Configuración SDD | Especificación | Agentes, skills, `tasks/` |
+| Componente / delta | Depende de | Entregable | Orden |
+|---|---|---|---|
+| `privacidad-datos` — contrato de datos | spec base, matriz jurídica, CSV local ignorado | `comparativa.example.csv`, firma CLI del generador | 1 |
+| `privacidad-datos` — generador sin datos reales | contrato de datos | `scripts/build_workbook.py` sin constantes sensibles | 2 |
+| `privacidad-datos` — verificación sanitizada | generador | `scripts/verify_workbook.py` sin valores reales | 3 |
+| `privacidad-datos` — Markdown local | contrato de datos | `docs/constancias_2025.example.md`, `scripts/render_constancias.py` | paralelo a 2–3 |
+| `privacidad-datos` — cierre de fugas | generador + verificación | libro sanitizado, `.gitignore`, `README.md`, `git status` limpio | 4 |
+| `parametros-anexo8` — tarifas | cierre de privacidad; Anexo 8 2025/2026 (locales, ignorados) | tablas en `docs/parametros.md` con 4 columnas por tramo | 5 |
+| `parametros-anexo8` — reglas RMF | cierre de privacidad; RMF 2025/2026 | `docs/matriz_juridica.md` con 3.16.3 y 3.17.3 | paralelo a 5 |
+| `parametros-anexo8` — libro y estado | tarifas + reglas | nota de parcialidades en el libro, `docs/estado_validacion.md` | 6 |
+| Integración de deltas | ambos deltas validados | `specs/spec-isr-intereses.md` consolidada | 7 |
+
+Interfaces (según `specs/capability-map.md`):
+- `privacidad-datos` expone `scripts/build_workbook.py [--data RUTA_CSV] [--out RUTA_XLSX]`; sin `--data` usa filas de ejemplo sanitizadas.
+- `parametros-anexo8` consume solo hojas de parámetros y la matriz jurídica; **no lee constancias reales**.
 
 ## Orden de implementación
 
-1. Fase jurídica y matriz (hecho).
-2. Spec y casos de prueba (hecho).
-3. Funciones de cálculo y pruebas unitarias (hecho).
-4. Generador del libro con parámetros y estructura (hecho).
-5. Captura de constancias y saldos promedio (hecho).
-6. Escenarios, comparador y pruebas (hecho).
-7. Alineamiento de agentes al flujo SDD (hecho).
-8. Validación profesional de los puntos pendientes (no automatizables).
-9. Tag `v0.2.0` y cierre.
+Secuencial, por dependencia:
+
+1. Fijar el contrato de datos y el CSV de ejemplo (sin valores sensibles).
+2. Quitar las constantes con datos reales del generador y leer el CSV/example.
+3. Ajustar `verify_workbook.py` para que valide el libro sanitizado.
+4. Cerrar fugas: Markdown de ejemplo + renderizador local, regenerar el libro publicable, ignorar `salidas/`, documentar README. **Checkpoint CP2 antes de pasar al siguiente delta.**
+5. Extraer y documentar tarifas mensuales y de pagos provisionales 2025/2026.
+6. Documentar reglas 3.16.3 y 3.17.3 en la matriz (paralelo al paso 5).
+7. Nota informativa de parcialidades en el libro y actualización de `estado_validacion.md` solo si aparece un criterio no confirmado.
+8. Integrar ambos deltas en `specs/spec-isr-intereses.md`.
+
+No se modifica la lógica fiscal: los deltas solo cambian la procedencia de los datos de captura y la documentación normativa.
+
+## Paralelo vs secuencial
+
+- **Secuencial:** CSV de ejemplo → generador → verificación → regeneración del libro. `verify_workbook.py` depende del libro generado; no tiene sentido ajustarlo antes.
+- **Secuencial entre deltas:** `parametros-anexo8` empieza solo después del checkpoint CP2 de `privacidad-datos` (el capability map lo exige para detener la exposición antes de seguir tocando el libro).
+- **En paralelo dentro de `privacidad-datos`:** el Markdown sanitizado y `scripts/render_constancias.py` (tarea P4) no dependen del generador, solo del contrato del CSV; pueden ejecutarse mientras P2/P3.
+- **En paralelo dentro de `parametros-anexo8`:** la extracción de tarifas (A1) y la adición de reglas a la matriz (A2) tocan archivos distintos y solo dependen de los PDF locales. La nota en el libro (A3) también es independiente de A1/A2, pero debe esperar a que el libro ya esté sanitizado.
+- **Secuencial al final:** la integración de los deltas en la spec base (A5) requiere que ambos deltas estén validados.
 
 ## Riesgos y mitigaciones
 
 | Riesgo | Mitigación |
 |---|---|
-| Equivalencia UMA para SOFIPO no confirmada | Control editable por defecto en “No”; resultado “Requiere revisión” |
-| Saldo promedio parcial o no extraíble | Cada fila lleva método, días y documento; alerta visible |
-| Mezcla de ejercicios 2025/2026 | Parámetros y tarifas duplicados por año; verificación automática |
-| RESICO sobre intereses | Cálculo independiente; sin tasa RESICO aplicada al interés |
-| Datos personales en el repo | `.gitignore` para `entradas/constancias/` y `entradas/estados_de_cuenta/` |
+| Fuga de datos sensibles en `build_workbook.py` (constante `CONSTANCIAS_2025`) y en `verify_workbook.py` (expectativas con valores reales) | Reemplazar por lectura del CSV de ejemplo / por expectativas derivadas del CSV; verificación de fugas con patrones generados en local desde el CSV ignorado (ver CP1) |
+| El libro publicable se regenere todavía con datos reales | Generar siempre desde `comparativa.example.csv` sin `--data`; `verify_workbook.py` debe pasar con ese libro |
+| Datos reales que se suban por accidente en `salidas/` o en el Markdown local | `.gitignore` cubre `entradas/constancias/`, `entradas/estados_de_cuenta/`, `docs/constancias_2025.md` y debe cubrir `salidas/`; `git status` limpio antes del checkpoint |
+| Reutilizar tarifas 2025 en 2026 sin verificación | Cada tabla lleva su fuente y fecha de verificación; comparación explícita entre ejercicios antes de documentar |
+| Mezclar reglas de ejercicios (p. ej., facilidad de $20,000 solo 2025) | La matriz ya distingue ejercicio por regla; no trasladar valores entre años sin fuente propia |
+| Automatizar un punto "Pendiente de validar" | Los puntos de `docs/estado_validacion.md` siguen siendo tarea humana; el libro los muestra como "Requiere revisión", sin dictamen automático |
+| Datos sensibles ya presentes en commits anteriores | Fuera del alcance de los deltas; se registra como pregunta abierta, no como tarea automática |
+| Conflicto entre `.gitignore` (`plantilla/*.xlsx`) y el "libro versionado" de la spec | Pregunta abierta al coordinador; no se decide en esta planificación |
 
 ## Checkpoints de verificación
 
-- Cada tarea termina con `pytest` en verde.
-- Tras regenerar el libro: `scripts/verify_workbook.py`.
-- Antes de cerrar: revisión del `reviewer` y aprobación humana.
+- **CP0 (dado):** capability map y ambos deltas aprobados por el humano.
+- **CP1 — scripts y datos limpios:** tras P1–P3. `grep` sobre archivos versionados sin RFC ni montos reales (usar archivo de patrones generado en local desde el CSV ignorado); `.venv/bin/python scripts/build_workbook.py --help` muestra `--data/--out`; `.venv/bin/python scripts/verify_workbook.py` pasa con el libro sanitizado; `.venv/bin/pytest -q` en verde.
+- **CP2 — repo publicable:** tras P4–P6. `git status --porcelain` no muestra CSV/PDF/XML reales ni libro con datos reales; `docs/constancias_2025.md` sigue ignorado; README documenta el flujo local. **Gate humano:** solo después de CP2 se inicia `parametros-anexo8`. Decisión humana (2026-12-02): **Opción B** — `plantilla/plantilla_isr_intereses.xlsx` permanece ignorado y no versionado; se regenera con `build_workbook.py` desde el CSV de ejemplo. Fase 2 confirmada.
+- **CP3 — trazabilidad jurídica:** tras A1–A2. `docs/parametros.md` y `docs/matriz_juridica.md` contienen las tarifas de ambos ejercicios con sus cuatro columnas por tramo y las reglas 3.16.3/3.17.3 con URL oficial; ningún valor de 2025 se reutiliza en 2026 sin nota de verificación. Revisión manual contra los Anexo 8 locales.
+- **CP4 — libro y validación:** tras A3–A4. `.venv/bin/python scripts/verify_workbook.py` y `.venv/bin/pytest -q` en verde; la nota de parcialidades existe y no toca fórmulas de ISR; las reglas pendientes siguen marcadas como tal.
+- **CP5 — cierre:** spec base consolidada con ambos deltas integrados y aprobación humana final.
+
+Nota sobre la verificación de fugas: los patrones sensibles se generan **en local** a partir del CSV ignorado (`entradas/constancias/2025/comparativa.csv`) en un archivo temporal no versionado; luego se aplica `git grep -n -f <patrones>` sobre archivos versionados. Así no se transcriben valores sensibles en `tasks/`.
+
+## Preguntas abiertas para el coordinador
+
+1. `SPEC-privacidad-datos` pregunta si el CSV de ejemplo usa ceros o montos ficticios etiquetados. Recomendación de la spec: montos ficticios con etiqueta visible. Esta planificación asume esa recomendación.
+2. ¿Conservar `docs/constancias_2025.md` solo en local y regenerable, o eliminarlo? Recomendación de la spec: conservarlo ignorado y regenerable. Esta planificación asume esa recomendación.
+3. `SPEC-parametros-anexo8` pregunta si las tarifas mensuales/provisionales se parametrizan en hojas nuevas o solo se documentan como referencia. Recomendación de la spec: parametrizar en el libro solo si este las usa; si no, documentar en `docs/parametros.md`. Esta planificación asume la documentación como referencia hasta que se confirme lo contrario.
+4. ¿La columna "Diferencia constancia vs cálculo" se agrega en este delta o se difiere? Recomendación de la spec: diferir si no hay fórmula auditada. Esta planificación la deja como valoración pendiente, sin implementarla.
+5. Conflicto detectado: `.gitignore` excluye `plantilla/*.xlsx`, pero la spec habla del "libro versionado" sanitizado. ¿Se fuerza el añadido (`git add -f`) o se ajusta `.gitignore`? (No se decide aquí.)
+6. `scripts/verify_workbook.py` contiene hoy expectativas con datos reales. La spec exige que pase con el libro sanitizado; ¿se parametrizan las expectativas desde el CSV de ejemplo o se sustituyen por literales ficticios? (Esta planificación asume parametrizar desde el CSV de ejemplo.)

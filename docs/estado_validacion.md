@@ -22,6 +22,21 @@
 | Sociedades financieras comunitarias | No figuran en el Art. 93 XX | Clasificación = "Requiere revisión" |
 | Facilidad $20,000 para 2026 | No publicada aún (dependería de RMF 2027) | No trasladar de 2025 |
 | Criterios SAT específicos sobre acreditamiento | No localizados en fuente primaria | Retención como pago provisional conforme al Art. 152; discrepancy se marca "Requiere revisión" |
-| Constancia única de Stori (Cuenta+ e Inversión+) | El contribuyente considera que la constancia incluye ambos productos; el PDF solo menciona Cuenta+ y el XML de Inversión+ es idéntico al de Cuenta+ | Un sola fila de intereses; saldo promedio agrupado por entidad legal; nota de "requiere confirmación con la institución" |
-| Saldo promedio diario calculado de estados mensuales | NU: 12 promedios ponderados por días (365); Didi: 7 meses activos (214 días); Stori: reconstrucción de movimientos diarios (365); UALA: solo 8 meses extraíbles (243 días) | Se captura con nota del método y días; UALA se marca como parcial |
-| Saldo promedio de Crediclub y Mercado Pago | No se pudo extraer de forma confiable / no reportado | Se deja vacío y la clasificación queda "Requiere revisión" |
+| Constancia única de una casa de bolsa con dos productos (cuenta e inversión) | El contribuyente considera que la constancia incluye ambos productos; el PDF solo menciona el producto de cuenta y el XML del producto de inversión es idéntico al del producto de cuenta | Una sola fila de intereses; saldo promedio agrupado por entidad legal; nota de "requiere confirmación con la institución" |
+| Saldo promedio diario calculado de estados mensuales | Una entidad con 12 promedios ponderados por días (365); otra con 7 meses activos (214 días); una casa de bolsa con reconstrucción de movimientos diarios (365); una SOFIPO con estados PDF no extraíbles: solo 8 meses extraíbles (243 días) | Se captura con nota del método y días; el caso de 8 meses se marca como parcial |
+| Saldo promedio de dos entidades sin datos extraíbles de forma confiable | No se pudo extraer de forma confiable / no reportado | Se deja vacío y la clasificación queda "Requiere revisión" |
+
+## Valoración de la columna "Diferencia constancia vs cálculo" (A4)
+
+- Decisión del coordinador: **DIFERIDA**. No se implementa en este delta (Fase 2, `parametros-anexo8`).
+- Motivo: no hay una fórmula auditada que alimente la comparación sin duplicar o sobreescribir el interés real que consta en la constancia (RMF 3.16.3).
+- Efecto: no se agrega la columna a `plantilla/plantilla_isr_intereses.xlsx`; no se agrega ninguna fórmula nueva. La idea queda registrada para un delta futuro, condicionada a contar con una fórmula auditada.
+- Una eventual discrepancia entre constancia y cálculo sigue tratándose como "Requiere revisión" conforme a la fila "Criterios SAT específicos sobre acreditamiento" de la tabla anterior; no se calcula ni se dictamina automáticamente.
+- De la extracción de esta Fase 2 no surge ningún criterio adicional no confirmado: los puntos no confirmados son los ya listados bajo "Pendiente de validar" y ninguno se automatiza. Si apareciera uno, se documenta primero en esa tabla, sin automatizarlo.
+
+## Cierre de la Fase 2 (`parametros-anexo8`)
+
+- A1: tarifas mensuales y de pagos provisionales 2025 y 2026 documentadas en `docs/parametros.md`, con fuente del Anexo 8 y fecha de verificación; sin reutilizar un ejercicio en otro sin verificación y sin cambiar la tarifa anual.
+- A2: reglas RMF 3.16.3 y 3.17.3 registradas en `docs/matriz_juridica.md`, sin aplicación automática de puntos pendientes.
+- A3: nota informativa en el libro: las parcialidades son forma de pago del saldo y no reducen el ISR; no se modificó ninguna fórmula de cálculo ni la tarifa anual.
+- A4: decisión registrada arriba; sin columna nueva, sin fórmulas nuevas y sin datos sensibles de constancias.
