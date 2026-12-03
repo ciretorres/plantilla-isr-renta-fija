@@ -1,9 +1,10 @@
 """Auditoría estática del libro generado (sin abrir Excel).
 
-Solo comprueba estructura, fórmulas nativas, nombres de rango y parámetros
-fiscales públicos. No compara los datos capturados de las constancias con
-valores concretos: el libro puede generarse desde cualquier CSV con la misma
-cabecera.
+Solo comprueba estructura, fórmulas nativas, nombres de rango, parámetros
+fiscales públicos y la estructura del catálogo de instituciones. No dictamina
+reglas ni exención, no calcula el excedente, no automatiza el caso Nu y no
+compara los datos capturados de las constancias con valores concretos: el libro
+puede generarse desde cualquier CSV con la misma cabecera.
 """
 import sys
 from pathlib import Path
@@ -18,8 +19,17 @@ ESPERADAS = [
     "Parámetros fiscales 2026", "Captura de constancias", "Clasificación de inversiones",
     "2025 RESICO", "2025 Sueldos", "2025 Actividad empresarial", "2026 RESICO",
     "2026 Sueldos", "2026 Actividad empresarial", "Comparador de escenarios",
-    "Pruebas y validación",
+    "Pruebas y validación", "Catálogo de instituciones",
 ]
+
+CATALOGO = "Catálogo de instituciones"
+CABECERAS_CATALOGO = (
+    "Marca", "Tipo", "Entidad legal", "RFC de la entidad",
+    "Vigencia desde", "Vigencia hasta", "Notas",
+)
+MARCADOR_PENDIENTE = "Pendiente de completar"
+NOTA_VERIFICACION = "requiere verificación"
+FILA_CABECERAS_CATALOGO = 4
 
 NOMBRES_RANGO = [
     "UMA2025_Anual", "UMA2026_Anual", "TasaRet2025", "TasaRet2026",
@@ -86,10 +96,52 @@ def comprobar_captura(wb, errores):
         errores.append("No hay filas con documento fuente en la captura")
 
 
+def comprobar_catalogo(wb, errores):
+    """Comprueba solo la estructura del catálogo; sin dictamen ni cálculo."""
+    if CATALOGO not in wb.sheetnames:
+        return  # Ya lo informó la comprobación de hojas esperadas.
+    ws = wb[CATALOGO]
+    fila = FILA_CABECERAS_CATALOGO
+    anchas = len(CABECERAS_CATALOGO)
+    cabeceras = tuple(texto(ws.cell(fila, c)) for c in range(1, anchas + 1))
+    extra = (texto(ws.cell(fila, anchas + 1))
+             if ws.max_column > anchas else "")
+    if cabeceras != CABECERAS_CATALOGO or extra:
+        errores.append(
+            "Cabeceras del catálogo incorrectas en A4:G4: se esperan "
+            + ", ".join(CABECERAS_CATALOGO)
+        )
+
+    if ws.max_row <= fila:
+        errores.append(f"Falta el marcador '{MARCADOR_PENDIENTE}' en el catálogo")
+        errores.append(f"Falta la nota '{NOTA_VERIFICACION}' en el catálogo")
+        return
+
+    filas = range(fila + 1, ws.max_row + 1)
+    celdas = (ws.cell(r, c) for r in filas for c in range(1, anchas + 1))
+    if not any(texto(celda) == MARCADOR_PENDIENTE for celda in celdas):
+        errores.append(f"Falta el marcador '{MARCADOR_PENDIENTE}' en el catálogo")
+
+    col_notas = CABECERAS_CATALOGO.index("Notas") + 1
+    notas = [ws.cell(r, col_notas).value for r in filas]
+    if any(isinstance(v, str) and v.strip().startswith("=")
+           and NOTA_VERIFICACION in v for v in notas):
+        errores.append(
+            f"La nota '{NOTA_VERIFICACION}' del catálogo debe ser texto plano, no fórmula"
+        )
+    if not any(isinstance(v, str) and not v.strip().startswith("=")
+               and NOTA_VERIFICACION in v for v in notas):
+        errores.append(f"Falta la nota '{NOTA_VERIFICACION}' en texto plano en el catálogo")
+
+
 def main():
     errores = []
     wb = load_workbook(LIBRO)
     nombres = wb.sheetnames
+    if len(nombres) != len(ESPERADAS):
+        errores.append(
+            f"El libro debe tener {len(ESPERADAS)} hojas (tiene {len(nombres)})"
+        )
     for hoja in ESPERADAS:
         if hoja not in nombres:
             errores.append(f"Falta la hoja: {hoja}")
@@ -117,6 +169,7 @@ def main():
 
     comprobar_parametros(wb, errores)
     comprobar_captura(wb, errores)
+    comprobar_catalogo(wb, errores)
     # El Markdown sanitizado se comprueba en la tarea que lo incorpora (P4);
     # este verificador solo audita el libro.
 

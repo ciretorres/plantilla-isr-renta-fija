@@ -1,5 +1,7 @@
 import csv
+import re
 import sys
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -142,7 +144,8 @@ def test_main_genera_libro_desde_csv(tmp_path):
 
     assert salida.exists()
     wb = load_workbook(salida)
-    assert len(wb.sheetnames) == 14
+    assert len(wb.sheetnames) == 15, "El libro debe tener 15 hojas"
+    assert CATALOGO in wb.sheetnames, "Falta la hoja 'Catálogo de instituciones'"
     captura = wb["Captura de constancias"]
     assert captura["C5"].value == "Institución ejemplo"
     assert captura["J5"].value == 1000.25
@@ -296,6 +299,252 @@ def test_libro_incluye_nota_parcialidades_sin_modificar_calculo(tmp_path):
     assert parametros["B19"].value == 8952.49
     assert parametros["D19"].value == 0.0192
     assert "UMA2025_Anual" in wb.defined_names
+
+
+# --- C4: catálogo de instituciones y libro de 15 hojas (TDD en rojo) -------
+# Estas pruebas son nuevas: con el generador actual (14 hojas, sin catálogo)
+# deben fallar. No se escriben datos sensibles ni valores inventados: solo se
+# exigen marcadores genéricos y la etiqueta pública "Nu" ya documentada.
+
+CATALOGO = "Catálogo de instituciones"
+CABECERAS_CATALOGO = (
+    "Marca",
+    "Tipo",
+    "Entidad legal",
+    "RFC de la entidad",
+    "Vigencia desde",
+    "Vigencia hasta",
+    "Notas",
+)
+MARCADOR_PENDIENTE = "Pendiente de completar"
+CAMPOS_NO_CONFIRMADOS = (
+    "Entidad legal",
+    "RFC de la entidad",
+    "Vigencia desde",
+    "Vigencia hasta",
+)
+
+
+def _sin_acentos(texto):
+    return "".join(
+        c for c in unicodedata.normalize("NFD", texto)
+        if unicodedata.category(c) != "Mn"
+    )
+
+
+def _libro_catalogo(tmp_path, nombre):
+    """Genera el libro desde el CSV de ejemplo (sin datos sensibles)."""
+    salida = tmp_path / nombre
+    bw.main(["--out", str(salida)])
+    return load_workbook(salida)
+
+
+def _cabeceras_catalogo(ws):
+    """Localiza las siete cabeceras exactas, en orden, en una sola fila.
+
+    Devuelve (fila, {cabecera: columna}) o None si no están presentes.
+    No exige una fila concreta: el generador puede colocar primero un título.
+    """
+    for fila in ws.iter_rows(min_row=1, max_row=min(ws.max_row, 12)):
+        for celda in fila:
+            if celda.value != CABECERAS_CATALOGO[0]:
+                continue
+            inicio = celda.column - 1
+            columnas = {}
+            for offset, cabecera in enumerate(CABECERAS_CATALOGO):
+                indice = inicio + offset
+                if indice >= len(fila) or fila[indice].value != cabecera:
+                    break
+                columnas[cabecera] = fila[indice].column
+            else:
+                return celda.row, columnas
+    return None
+
+
+def test_libro_tiene_quince_hojas_incluido_catalogo(tmp_path):
+    wb = _libro_catalogo(tmp_path, "libro_c4_hojas.xlsx")
+    assert len(wb.sheetnames) == 15, "El libro debe tener 15 hojas"
+    assert CATALOGO in wb.sheetnames, "Falta la hoja 'Catálogo de instituciones'"
+
+
+def test_catalogo_tiene_siete_cabeceras_exactas(tmp_path):
+    wb = _libro_catalogo(tmp_path, "libro_c4_cabeceras.xlsx")
+    ws = wb[CATALOGO]
+    encontradas = _cabeceras_catalogo(ws)
+    assert encontradas is not None, (
+        "La hoja 'Catálogo de instituciones' debe tener, en una misma fila y en orden, "
+        "las siete cabeceras exactas: " + ", ".join(CABECERAS_CATALOGO)
+    )
+    fila, columnas = encontradas
+    # "Siete cabeceras exactas" también implica que no hay columnas extra después.
+    assert all(
+        ws.cell(fila, c).value is None
+        for c in range(columnas["Notas"] + 1, ws.max_column + 1)
+    ), "El catálogo no debe tener cabeceras adicionales a las siete acordadas"
+
+
+def test_catalogo_marca_datos_no_verificados_con_marcador_literal(tmp_path):
+    wb = _libro_catalogo(tmp_path, "libro_c4_marcadores.xlsx")
+    ws = wb[CATALOGO]
+    encontradas = _cabeceras_catalogo(ws)
+    assert encontradas is not None, "Faltan las cabeceras del catálogo"
+    fila, columnas = encontradas
+    filas = range(fila + 1, ws.max_row + 1)
+
+    con_marcador = {
+        nombre
+        for nombre in CAMPOS_NO_CONFIRMADOS
+        if any(ws.cell(r, columnas[nombre]).value == MARCADOR_PENDIENTE for r in filas)
+    }
+    assert "RFC de la entidad" in con_marcador, (
+        f"El RFC no verificado debe escribirse literalmente como '{MARCADOR_PENDIENTE}'"
+    )
+    assert len(con_marcador) >= 2, (
+        f"Al menos dos campos no confirmados deben usar el marcador literal "
+        f"'{MARCADOR_PENDIENTE}'"
+    )
+
+    # No se inventa ningún RFC: ningún valor del catálogo puede parecer uno.
+    for r in filas:
+        valor = ws.cell(r, columnas["RFC de la entidad"]).value
+        if valor is None or valor == MARCADOR_PENDIENTE:
+            continue
+        assert not re.fullmatch(
+            r"[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}", str(valor).strip(), re.IGNORECASE
+        ), "No se debe inventar un RFC en el catálogo"
+
+
+def test_catalogo_nota_nu_requiere_verificacion_sin_automatizar(tmp_path):
+    wb = _libro_catalogo(tmp_path, "libro_c4_nu.xlsx")
+    ws = wb[CATALOGO]
+    encontradas = _cabeceras_catalogo(ws)
+    assert encontradas is not None, "Faltan las cabeceras del catálogo"
+    fila, columnas = encontradas
+    col_marca = columnas["Marca"]
+    col_notas = columnas["Notas"]
+
+    filas_nu = [
+        r for r in range(fila + 1, ws.max_row + 1)
+        if re.search(r"\bnu\b", str(ws.cell(r, col_marca).value or ""), re.IGNORECASE)
+    ]
+    assert filas_nu, "El catálogo debe incluir la fila etiquetada como Nu"
+
+    notas = " ".join(str(ws.cell(r, col_notas).value or "") for r in filas_nu)
+    normalizado = _sin_acentos(notas).lower()
+    assert re.search(r"requiere\s+verific", normalizado), (
+        "La nota de Nu debe indicar 'requiere verificación' (sin fuente oficial confirmada)"
+    )
+    assert "agosto" in normalizado and "2026" in normalizado, (
+        "La nota de Nu debe registrar la fecha reportada del cambio"
+    )
+
+    # Sin lógica que altere el régimen: la fila de Nu es texto plano, no fórmula.
+    for r in filas_nu:
+        for c in range(1, ws.max_column + 1):
+            valor = ws.cell(r, c).value
+            assert not (isinstance(valor, str) and valor.startswith("=")), (
+                "La fila de Nu no debe contener fórmulas que automaticen el cambio de régimen"
+            )
+        assert any(
+            ws.cell(r, columnas[nombre]).value == MARCADOR_PENDIENTE
+            for nombre in CAMPOS_NO_CONFIRMADOS
+        ), "Los datos no confirmados de Nu deben quedar como marcador, no como valor inventado"
+
+
+# --- C6: verificador a 15 hojas y estructura del catálogo -------------------
+# El verificador solo audita estructura: no dictamina reglas ni exención, no
+# calcula el excedente, no automatiza Nu y no compara con valores de constancias.
+
+
+def _libro_para_verificar(tmp_path, nombre, mutar=None):
+    salida = tmp_path / nombre
+    bw.main(["--out", str(salida)])
+    if mutar is not None:
+        wb = load_workbook(salida)
+        mutar(wb)
+        wb.save(salida)
+    return salida
+
+
+def _verificar(salida, monkeypatch, capsys):
+    monkeypatch.setattr(verify, "LIBRO", salida)
+    codigo = verify.main()
+    return codigo, capsys.readouterr().out
+
+
+def test_verificador_espera_quince_hojas_incluido_catalogo():
+    assert len(verify.ESPERADAS) == 15
+    assert CATALOGO in verify.ESPERADAS
+
+
+def test_verificador_acepta_libro_generado_desde_csv_ejemplo(tmp_path, monkeypatch, capsys):
+    salida = _libro_para_verificar(tmp_path, "libro_c6_ok.xlsx")
+    codigo, salida_consola = _verificar(salida, monkeypatch, capsys)
+    assert codigo == 0
+    assert "Hojas: 15" in salida_consola
+    assert "OK" in salida_consola
+
+
+def test_verificador_rechaza_catalogo_ausente(tmp_path, monkeypatch, capsys):
+    def mutar(wb):
+        del wb[CATALOGO]
+
+    salida = _libro_para_verificar(tmp_path, "libro_c6_sin_catalogo.xlsx", mutar)
+    codigo, salida_consola = _verificar(salida, monkeypatch, capsys)
+    assert codigo == 1
+    assert CATALOGO in salida_consola
+
+
+def test_verificador_rechaza_cabeceras_del_catalogo_incorrectas(tmp_path, monkeypatch, capsys):
+    def mutar(wb):
+        ws = wb[CATALOGO]
+        ws["D4"] = "RFC inventado"
+        ws["H4"] = "Columna extra"
+
+    salida = _libro_para_verificar(tmp_path, "libro_c6_cabeceras.xlsx", mutar)
+    codigo, salida_consola = _verificar(salida, monkeypatch, capsys)
+    assert codigo == 1
+    assert "cabeceras" in salida_consola.lower()
+
+
+def test_verificador_rechaza_marcador_pendiente_ausente(tmp_path, monkeypatch, capsys):
+    def mutar(wb):
+        ws = wb[CATALOGO]
+        for fila in range(5, ws.max_row + 1):
+            for col in range(1, 8):
+                celda = ws.cell(fila, col)
+                if celda.value == MARCADOR_PENDIENTE:
+                    celda.value = None
+
+    salida = _libro_para_verificar(tmp_path, "libro_c6_marcador.xlsx", mutar)
+    codigo, salida_consola = _verificar(salida, monkeypatch, capsys)
+    assert codigo == 1
+    assert MARCADOR_PENDIENTE in salida_consola
+
+
+def test_verificador_rechaza_nota_nu_sin_requiere_verificacion(tmp_path, monkeypatch, capsys):
+    def mutar(wb):
+        ws = wb[CATALOGO]
+        for fila in range(5, ws.max_row + 1):
+            celda = ws.cell(fila, 7)
+            if isinstance(celda.value, str):
+                celda.value = celda.value.replace("requiere verificación", "verificado")
+
+    salida = _libro_para_verificar(tmp_path, "libro_c6_nota.xlsx", mutar)
+    codigo, salida_consola = _verificar(salida, monkeypatch, capsys)
+    assert codigo == 1
+    assert "requiere verificación" in salida_consola
+
+
+def test_verificador_exige_nota_catalogo_en_texto_plano(tmp_path, monkeypatch, capsys):
+    def mutar(wb):
+        wb[CATALOGO]["G5"] = '="requiere verificación con fuente oficial"'
+
+    salida = _libro_para_verificar(tmp_path, "libro_c6_nota_formula.xlsx", mutar)
+    codigo, salida_consola = _verificar(salida, monkeypatch, capsys)
+    assert codigo == 1
+    assert "texto plano" in salida_consola
+
 
 if __name__ == "__main__":
     raise SystemExit(pytest.main([__file__, "-q"]))

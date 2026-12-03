@@ -76,6 +76,27 @@ FUENTE_TARIFA = {
     2026: "Anexo 8 RMF 2026 (DOF 28-12-2025)",
 }
 
+PENDIENTE = "Pendiente de completar"
+CABECERAS_CATALOGO = (
+    "Marca",
+    "Tipo",
+    "Entidad legal",
+    "RFC de la entidad",
+    "Vigencia desde",
+    "Vigencia hasta",
+    "Notas",
+)
+NOTA_NU_SOFIPO = (
+    "Etapa SOFIPO reportada: requiere verificación con fuente oficial. "
+    "La clasificación fiscal depende de la entidad pagadora y del periodo, no de la marca comercial; "
+    "no se automatiza ningún cambio de régimen."
+)
+NOTA_NU_BANCO = (
+    "Etapa como banco a partir del 6 de agosto de 2026 (fecha reportada, no confirmada): "
+    "requiere verificación con fuente oficial. Sin lógica que altere el régimen ni automatice "
+    "el cambio de clasificación; la entidad pagadora y el periodo determinan el tratamiento."
+)
+
 
 def estilo(ws, celda, relleno=None, negrita=False, formato=None, alineacion=None):
     c = ws[celda]
@@ -457,6 +478,41 @@ def hoja_clasificacion(wb):
     return ws
 
 
+def hoja_catalogo(wb):
+    """Catálogo por entidad pagadora + periodo; dato sin verificar queda pendiente."""
+    ws = wb.create_sheet("Catálogo de instituciones")
+    titulo(ws, "Catálogo de instituciones — clasificación por entidad pagadora + periodo", "G1")
+    ws.merge_cells("A2:G2")
+    ws["A2"] = (
+        "La marca comercial no determina el tratamiento fiscal: se clasifica por entidad legal "
+        "pagadora y periodo de vigencia. Los datos no confirmados se escriben como '"
+        + PENDIENTE + "'; no se inventan RFC, razones sociales ni fechas."
+    )
+    estilo(ws, "A2", AMARILLO, alineacion="left")
+    ws["A2"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[2].height = 42
+
+    for c, h in enumerate(CABECERAS_CATALOGO, 1):
+        ws.cell(4, c, h)
+        estilo(ws, f"{get_column_letter(c)}4", GRIS, negrita=True, alineacion="center")
+    ws.row_dimensions[4].height = 30
+
+    filas = [
+        ("Nu", PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, NOTA_NU_SOFIPO),
+        ("Nu", PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, NOTA_NU_BANCO),
+    ]
+    for r, fila in enumerate(filas, 5):
+        for c, val in enumerate(fila, 1):
+            ws.cell(r, c, val)
+            relleno = GRIS if c == 1 else (ROJO if c == 7 else AMARILLO)
+            estilo(ws, f"{get_column_letter(c)}{r}", relleno, alineacion="left")
+        ws.row_dimensions[r].height = 54
+
+    ancho(ws, {"A": 16, "B": 24, "C": 26, "D": 24, "E": 20, "F": 20, "G": 72})
+    ws.freeze_panes = "A5"
+    return ws
+
+
 ESCENARIOS = [
     (2025, "RESICO", 500000, 0, 0, 0, 30000, 270),
     (2025, "Sueldos", 300000, 50000, 0, 12000, 30000, 270),
@@ -716,6 +772,7 @@ def main(argv=None):
     hoja_parametros(wb, 2026)
     hoja_captura(wb, datos)
     hoja_clasificacion(wb)
+    hoja_catalogo(wb)
     for anio, regimen, ingresos, ded, prov, ret_emp, intereses, ret_int in ESCENARIOS:
         hoja_escenario(wb, anio, regimen, ingresos, ded, prov, ret_emp, intereses, ret_int)
     hoja_comparador(wb)
@@ -733,6 +790,8 @@ def main(argv=None):
             desbloquear(ws, [f"{get_column_letter(c)}{r}" for r in range(5, 35) for c in range(1, 26)])
         if ws.title == "Clasificación de inversiones":
             desbloquear(ws, ["B2"])
+        if ws.title == "Catálogo de instituciones":
+            desbloquear(ws, [f"{get_column_letter(c)}{r}" for r in range(5, 25) for c in range(1, 8)])
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     wb.save(args.out)
