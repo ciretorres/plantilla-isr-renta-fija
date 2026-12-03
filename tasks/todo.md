@@ -63,6 +63,50 @@ Antecedente: T01–T07 de la spec base están completos. La validación profesio
   - Verify: revisión manual de la spec consolidada frente a ambos deltas; `.venv/bin/pytest -q` y `.venv/bin/python scripts/verify_workbook.py` en verde. Aprobación humana final.
   - Files: `specs/spec-isr-intereses.md`, `specs/SPEC-privacidad-datos.md`, `specs/SPEC-parametros-anexo8.md`
 
+## Fase 3 — `catalogo-instituciones-y-estados` (tercer delta aprobado; después de CP5)
+
+Ordenadas por dependencia, no por importancia. H1 permanece como tarea humana pendiente y no se automatiza. Ninguna tarea de esta fase escribe datos sensibles ni valores inventados.
+
+- [x] Task: C1 — Actualizar la matriz jurídica con LIF, Art. 96 RLISR y el tercer transitorio UMA
+  - Acceptance: `docs/matriz_juridica.md` agrega filas explícitas para LIF 2025 art. 21 (0.50 %) y LIF 2026 art. 24 (0.90 %) con URL y ejercicio; Art. 96 del Reglamento de la LISR con nota de fuente secundaria y aviso de cotejar si se exige fuente primaria; tercer transitorio del decreto de desindexación (DOF 27-ene-2016) para la conversión salario mínimo → UMA, con límite 5 × UMA anual de $206,367.60 (2025) y $213,973.20 (2026), URL y fecha de verificación. Quedan ajustados los estados: agrupación por entidad legal = resuelta; conversión UMA = cerrada; varias SOFIPO jurídicamente distintas = criterio de evaluación por entidad, sin agregación global; exceso del límite SOFIPO = única zona interpretativa, sin prorrateo ni traslado de la regla bancaria 3.16.6.
+  - Verify: revisión manual de las filas y sus URLs; `git grep -nE 'LIF 2025|LIF 2026|Art. 96|27-ene-2016|206,367.60|213,973.20' docs/matriz_juridica.md` las encuentra; comprobar que no aparece "Pendiente" en las filas de agrupación/UMA.
+  - Files: `docs/matriz_juridica.md`
+
+- [x] Task: C2 — Documentar en parámetros el sustento UMA y las URLs de LIF sin cambiar tasas ni tarifas
+  - Acceptance: `docs/parametros.md` incorpora el sustento del tercer transitorio del decreto de desindexación (DOF 27-ene-2016) para la conversión salario mínimo → UMA, con fecha de verificación; conserva las URLs de [LIF 2025 art. 21](https://www.diputados.gob.mx/LeyesBiblio/abro/lif_2025/Ley_de_Ingresos_2025-Abro.pdf) y [LIF 2026 art. 24](https://www.diputados.gob.mx/LeyesBiblio/pdf/LIF_2026.pdf) como fuente de las tasas. No cambian las tasas 0.50 %/0.90 %, la base "capital", los límites 5 × UMA anual ni ninguna tarifa anual, mensual o de pagos provisionales ya verificada.
+  - Verify: revisión manual de la tabla "Generales" y de la sección de comparación; `git grep -n 'DOF 27-ene-2016' docs/parametros.md`; diff contra la versión anterior para confirmar que no se modificó ningún monto de tarifa ni tasa.
+  - Files: `docs/parametros.md`
+
+- [x] Task: C3 — Depurar el estado de validación y dejar solo las advertencias acordadas
+  - Acceptance: `docs/estado_validacion.md` saca de "Pendiente de validar" la equivalencia salario mínimo → UMA, la agrupación por entidad legal y el criterio para SOFIPO jurídicamente distintas, documentándolos como resueltos/criterio implementado con su nota de fuente (secundaria para el Art. 96). Permanecen como advertencias, sin fórmula ni dictamen automático: el exceso del límite SOFIPO (sin gravamen proporcional; la regla 3.16.6 no se traslada) y el caso Nu (etapa SOFIPO y etapa como banco desde el 6 de agosto de 2026, marcado como "requiere verificación con fuente oficial"). El resto de puntos pendientes siguen en la tabla y H1 sigue `[ ]`. No se automatiza nada.
+  - Verify: revisión manual cruzada contra C1 y C2; `git grep -nE 'requiere verificación con fuente oficial|única advertencia|6 de agosto de 2026' docs/estado_validacion.md`; comprobar que no se agregó ninguna fórmula ni control nuevo.
+  - Files: `docs/estado_validacion.md`
+
+- [x] Task: C4 — Escribir primero las pruebas TDD del catálogo y del libro de 15 hojas
+  - Acceptance: `tests/test_calc.py` incorpora pruebas nuevas que exigen 15 hojas, la hoja "Catálogo de instituciones" con las siete cabeceras exactas (`Marca`, `Tipo`, `Entidad legal`, `RFC de la entidad`, `Vigencia desde`, `Vigencia hasta`, `Notas`), el marcador literal "Pendiente de completar" para datos no verificados y la nota de Nu como "requiere verificación", sin automatizar el cambio de régimen. Con el generador actual de 14 hojas las pruebas nuevas fallan en rojo; las pruebas preexistentes siguen pasando. No se toca `build_workbook.py` en esta tarea.
+  - Verify: `.venv/bin/pytest -q` → fallos exclusivamente en las pruebas nuevas (TDD rojo); revisión manual del diff para confirmar que solo se tocó el archivo de pruebas.
+  - Files: `tests/test_calc.py`
+
+- [x] Task: C5 — Agregar la hoja "Catálogo de instituciones" al generador
+  - Acceptance: `scripts/build_workbook.py` genera un libro de 15 hojas con la hoja nueva "Catálogo de instituciones" y las siete columnas en el orden del delta. La clasificación queda por entidad pagadora + periodo, no por marca comercial. Todo dato no confirmado (RFC, razón social exacta, fechas de vigencia) se escribe como "Pendiente de completar"; no se inventa ningún valor ni se copia dato de constancias. La nota de Nu registra la fecha reportada del cambio y el estado "requiere verificación con fuente oficial", sin lógica que altere el régimen. No se modifica la lógica fiscal auditada ni se agrega fórmula de gravamen proporcional.
+  - Verify: `.venv/bin/pytest -q` en verde (las pruebas de C4 pasan); `.venv/bin/python scripts/build_workbook.py --out <ruta temporal>` y revisión manual de las cabeceras y de los marcadores; `git grep -nE 'requiere verificación|Pendiente de completar' scripts/build_workbook.py`.
+  - Files: `scripts/build_workbook.py`
+
+- [x] Task: C6 — Ajustar el verificador a 15 hojas y validar la estructura del catálogo
+  - Acceptance: `scripts/verify_workbook.py` espera 15 hojas, incluida "Catálogo de instituciones", y comprueba que sus cabeceras y placeholders existen; no dictamina reglas ni exención, no calcula el excedente y no automatiza el caso Nu. El verificador sigue sin comparar contra valores reales de constancias. `tests/test_calc.py` queda actualizado con las expectativas de 15 hojas y verde.
+  - Verify: `.venv/bin/python scripts/build_workbook.py && .venv/bin/python scripts/verify_workbook.py` → "Hojas: 15" y "OK"; `.venv/bin/pytest -q` en verde.
+  - Files: `scripts/verify_workbook.py`, `tests/test_calc.py`
+
+- [x] Task: C7 — Actualizar arquitectura y README a 15 hojas
+  - Acceptance: `docs/arquitectura.md` describe la hoja 15 "Catálogo de instituciones" como referencia de entidad legal + periodo en el flujo `Parámetros → Captura → Clasificación → Escenarios → Comparador y Pruebas`, sin presentarla como fuente de cálculo automático. `README.md` menciona el libro de 15 hojas, el catálogo con campos "Pendiente de completar", la nota de Nu "requiere verificación" y que H1 sigue pendiente y no se automatiza; no incluye datos sensibles.
+  - Verify: revisión manual de ambos documentos; `git grep -nE '14 hojas|14 hojas esperadas' docs/arquitectura.md README.md` sin coincidencias como estado vigente; `git grep -n 'Catálogo de instituciones' docs/arquitectura.md README.md` las encuentra.
+  - Files: `docs/arquitectura.md`, `README.md`
+
+- [x] Task: C8 — Integrar el delta en la spec base y marcarlo como implementado
+  - Acceptance: `specs/spec-isr-intereses.md` pasa a 15 hojas e incorpora la hoja "Catálogo de instituciones", la clasificación por entidad + periodo, los estados jurídicos ajustados (agrupación resuelta, UMA cerrada, SOFIPO distintas = criterio por entidad, exceso = única advertencia, Nu requiere verificación) y la regla explícita de no automatizarlos, sin contradecir los deltas anteriores. `specs/SPEC-catalogo-instituciones-y-estados.md` queda marcado como `implemented` con fecha y conservado como registro histórico (no se reescribe su contenido). No se modifica la lógica fiscal ni se agregan datos sensibles.
+  - Verify: revisión manual de la spec consolidada frente al delta aprobado; `.venv/bin/python scripts/verify_workbook.py` y `.venv/bin/pytest -q` en verde; aprobación humana final.
+  - Files: `specs/spec-isr-intereses.md`, `specs/SPEC-catalogo-instituciones-y-estados.md`
+
 ## Pendiente heredado (no automatizable)
 
 - [ ] Task: H1 — Validación profesional de los puntos "Pendiente de validar" de la spec base
