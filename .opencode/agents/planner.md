@@ -3,8 +3,11 @@ description: Convierte la spec aprobada en plan y lista de tareas (tasks/plan.md
 mode: subagent
 color: "#6A4C93"
 permissions:
-  - { action: edit, resource: "tasks/**", effect: allow }
+  # Regla general primero; la excepción específica va al final para que gane.
   - { action: edit, resource: "*", effect: deny }
+  - { action: edit, resource: "tasks/**", effect: allow }
+  - { action: edit, resource: "tasks/plan.md", effect: allow }
+  - { action: edit, resource: "tasks/todo.md", effect: allow }
   - { action: shell, resource: "*", effect: deny }
   - { action: read, resource: "*", effect: allow }
   - { action: webfetch, resource: "*", effect: allow }
