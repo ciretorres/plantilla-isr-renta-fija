@@ -16,6 +16,11 @@ fuentes/transcripcion/*.odt
 entradas/constancias/
 entradas/estados_de_cuenta/
 
+# Declaraciones, CFDI y deducibles (datos fiscales personales; solo local)
+entradas/declaraciones/
+entradas/cfdi/
+entradas/deducibles/
+
 docs/constancias_2025.md
 
 # Libros generados con datos reales (solo local; no se versionan)

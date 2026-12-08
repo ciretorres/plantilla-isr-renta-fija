@@ -55,3 +55,19 @@ Los puntos de esta tabla siguen pendientes de validación profesional (H1); no s
 - A2: reglas RMF 3.16.3 y 3.17.3 registradas en `docs/matriz_juridica.md`, sin aplicación automática de puntos pendientes.
 - A3: nota informativa en el libro: las parcialidades son forma de pago del saldo y no reducen el ISR; no se modificó ninguna fórmula de cálculo ni la tarifa anual.
 - A4: decisión registrada arriba; sin columna nueva, sin fórmulas nuevas y sin datos sensibles de constancias.
+
+## Fase 4, D6 — declaraciones, CFDI y deducibles 2025
+
+### Decisión de no presentar la declaración anual 2025 — criterio sujeto a validación (H1)
+
+- La decisión de no presentar la declaración anual 2025, apoyada en pagos mensuales oportunos, queda registrada como **criterio sujeto a validación**, **no como hecho confirmado**.
+- Fundamento de la advertencia: existen ingresos del **Capítulo VI** y su determinación es independiente de la actividad RESICO conforme a la **RMF 3.13.8**; la facilidad documentada de la RMF 3.17.11 se refiere a intereses nominales y no sustituye una revisión de la obligación anual con fuente primaria.
+- Vinculación: queda ligada a la tarea humana **H1** (validación profesional de los puntos pendientes). Mientras H1 siga `[ ]`, no se automatiza ninguna conclusión sobre la obligación de declarar ni se afirma que la decisión sea correcta.
+- Tratamiento en el libro: nota textual en "Inicio y guía" y control informativo en "Pruebas y validación"; no cambia la lógica fiscal auditada, no agrega una prueba de obligación anual y no escribe datos personales en este documento.
+
+### Límites de la información usada
+
+- El ingreso anual de la celda única `IngresoAnual` se consolida solo cuando las ocho declaraciones mensuales (mayo–diciembre) son extraíbles de forma confiable; si falta un mes, se mantiene el supuesto marcado como ilustrativo y no se inventa dato.
+- El ISR pagado de esas declaraciones queda documentado como control; no modifica el cálculo de los tres escenarios.
+- El total de CFDI se contrasta con el ingreso declarado solo como control informativo: manda el dato declarado.
+- Los deducibles solo se usan en los escenarios de Sueldos y Actividad empresarial y en deducciones personales con el límite legal `MIN(5 × UMA_anual, 15 % × ingresos)`. Nunca se restan de la base RESICO (Art. 113-E, sin deducción alguna).

@@ -28,3 +28,49 @@ privacidad-datos → parametros-anexo8
 - Los puntos marcados como “Pendiente de validar” en `docs/estado_validacion.md` no se automatizan.
 - Cada módulo tendrá su propio delta spec: `specs/SPEC-privacidad-datos.md` y `specs/SPEC-parametros-anexo8.md`.
 - Después de implementados y validados, los deltas se integran en `specs/spec-isr-intereses.md`.
+
+# Capability Map: Uso real, compatibilidad y declaraciones 2025
+
+Status: propuesto — pendiente de aprobación humana.
+
+Status final (2026-12-03): aprobado por el humano e implementado y verificado en la Fase 4 (tareas D1–D6); seis deltas integrados en `specs/spec-isr-intereses.md`. La línea de estado original y el texto original se conservan como registro histórico.
+
+Esta petición agrupa seis capacidades independientemente verificables. No se escribe ningún delta spec ni se modifica código hasta que este mapa sea aprobado.
+
+| Module id | Responsabilidad | Depende de |
+|---|---|---|
+| `anios-separados` | Generar dos libros, uno por ejercicio (2025 y 2026), con menos hojas cada uno | — |
+| `libreoffice-compat` | Eliminar `#NAME?` en LibreOffice Calc y verificar que todas las fórmulas recalculen | — |
+| `proteccion-edicion` | Permitir ensanchar columnas y editar diseño sin borrar fórmulas | — |
+| `regimenes-mismos-ingresos` | Usar una sola celda de ingreso anual para RESICO, Sueldos y Actividad empresarial | `anios-separados` |
+| `catalogo-entidades` | Llenar entidad legal y RFC desde el `RfcE` de los XML de constancias; lo que falte queda “Pendiente de completar” | `anios-separados` |
+| `declaraciones-resico-2025` | Leer `entradas/declaraciones/2025/`, `entradas/cfdi/2025` y `entradas/deducibles/2025`; alimentar RESICO con datos reales (mayo–diciembre), contrastar CFDI, usar deducibles solo en Sueldos/Actividad y deducciones personales, y documentar la decisión de no presentar anual como criterio sujeto a validación | `anios-separados`, `regimenes-mismos-ingresos` |
+
+## Orden de construcción
+
+```
+anios-separados
+   → libreoffice-compat  (paralelo)
+   → proteccion-edicion  (paralelo)
+   → regimenes-mismos-ingresos
+   → catalogo-entidades
+   → declaraciones-resico-2025
+```
+
+`declaraciones-resico-2025` va al final porque necesita los libros separados y la celda única de ingresos ya definida.
+
+## Interfaces entre módulos
+
+- `anios-separados` expone un generador con `--year 2025|2026` que produce `salidas/plantilla_2025.xlsx` y `salidas/plantilla_2026.xlsx` (ignorados por Git), más los libros públicos sanitizados.
+- `libreoffice-compat` no cambia la lógica fiscal: solo la forma en que se escriben/verifican las fórmulas.
+- `regimenes-mismos-ingresos` consume una celda editable única de ingreso anual y la refleja en las tres hojas de régimen.
+- `catalogo-entidades` es solo referencia: no calcula ni dictamina.
+- `declaraciones-resico-2025` lee archivos locales ignorados; **no sube ningún dato**.
+
+## Reglas para todos los módulos
+
+- Ningún dato personal, RFC de contribuyente, monto de constancia ni factura se escribe en archivos versionados.
+- Las carpetas `entradas/declaraciones/`, `entradas/cfdi/` y `entradas/deducibles/` se agregan a `.gitignore`.
+- La decisión del contribuyente de no presentar declaración anual 2025 se documenta como **criterio sujeto a validación**, no como hecho fiscal confirmado.
+- Los deducibles **no reducen la base RESICO** (Art. 113-E, sin deducción alguna); solo aplican a Sueldos/Actividad y a deducciones personales con su límite.
+- Los puntos “Pendiente de validar” siguen sin automatizarse; H1 permanece como tarea humana.

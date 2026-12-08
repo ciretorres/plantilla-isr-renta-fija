@@ -6,6 +6,9 @@ en la interfaz en espanol.
 """
 import argparse
 import csv
+import re
+import unicodedata
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from openpyxl import Workbook
@@ -13,10 +16,12 @@ from openpyxl.formatting.rule import FormulaRule
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
 from openpyxl.utils import get_column_letter
 from openpyxl.worksheet.datavalidation import DataValidation
+from pypdf import PdfReader
 from openpyxl.workbook.defined_name import DefinedName
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "plantilla" / "plantilla_isr_intereses.xlsx"
+OUT = ROOT / "plantilla" / "plantilla_isr_intereses.xlsx"  # ruta base para --out
+ANIOS = (2025, 2026)
 DATA_EJEMPLO = ROOT / "entradas" / "constancias" / "2025" / "comparativa.example.csv"
 
 AMARILLO = "FFF2CC"
@@ -77,6 +82,73 @@ FUENTE_TARIFA = {
 }
 
 PENDIENTE = "Pendiente de completar"
+
+# D4: una sola celda editable por libro para el ingreso y para el interés.
+# Cada libro (2025/2026) define los mismos nombres de rango apuntando a sus
+# propias celdas de "Inicio y guía"; los tres escenarios solo las leen.
+NOMBRE_INGRESO_ANUAL = "IngresoAnual"
+NOMBRE_INTERES_REAL = "InteresRealCapturado"
+FILA_TITULO_CAPTURA = 15
+FILA_INGRESO_UNICO = 16
+FILA_INTERES_UNICO = 17
+CELDA_INGRESO_UNICO = f"B{FILA_INGRESO_UNICO}"
+CELDA_INTERES_UNICO = f"B{FILA_INTERES_UNICO}"
+MARCADOR_EJEMPLO = "Ejemplo ilustrativo — reemplazar por datos propios"
+EJEMPLO_INGRESO_ANUAL = 500000
+EJEMPLO_INTERES_REAL = 30000
+
+# Las hojas tienen espacios en su nombre: toda referencia se escribe desde el
+# origen con el nombre completo entre comillas, que resuelven tanto Excel como
+# LibreOffice Calc. No hay alias que corregir después de generar.
+REF_CAPTURA = "'Captura de constancias'!"
+REF_CLASIFICACION = "'Clasificación de inversiones'!"
+
+# D6: fuentes locales de 2025. Las carpetas se leen tal como están: no se
+# reordenan, no se renombran y el libro público no las consulta.
+DECLARACIONES_2025 = ROOT / "entradas" / "declaraciones" / "2025"
+CFDI_2025 = ROOT / "entradas" / "cfdi" / "2025"
+DEDUCIBLES_2025 = ROOT / "entradas" / "deducibles" / "2025"
+MESES_DECLARACION = (
+    ("41_mayo", 5, "mayo"),
+    ("42_junio", 6, "junio"),
+    ("43_julio", 7, "julio"),
+    ("44_agosto", 8, "agosto"),
+    ("45_septiembre", 9, "septiembre"),
+    ("46_octubre", 10, "octubre"),
+    ("47_noviembre", 11, "noviembre"),
+    ("48_diciembre", 12, "diciembre"),
+)
+
+MARCADOR_DECLARACIONES = "Dato consolidado de declaraciones mensuales 2025"
+NOTA_DECISION_ANUAL = (
+    "DECISIÓN ANUAL 2025 — CRITERIO SUJETO A VALIDACIÓN (H1): la decisión de no "
+    "presentar la declaración anual 2025 apoyada en pagos mensuales oportunos queda "
+    "documentada como criterio sujeto a validación, no como hecho confirmado. Existen "
+    "ingresos del Capítulo VI y su determinación es independiente de la actividad "
+    "RESICO (RMF 3.13.8); debe cotejarse con fuente primaria antes de darla por correcta. "
+    "No se automatiza ninguna conclusión sobre la obligación de declarar."
+)
+NOTA_RESICO_SIN_DEDUCCIONES = (
+    "Art. 113-E: base RESICO sin deducciones, sin deducción alguna. Los CFDI de gastos no se restan "
+    "de esta base; solo se usan en los otros regímenes y en deducciones personales "
+    "con su límite legal."
+)
+NOTA_LIMITE_DEDUCCIONES = (
+    "Límite legal de deducciones personales (Art. 151 LISR): MIN(5 × UMA anual, "
+    "15 % × ingresos). No se redondean los pasos intermedios."
+)
+
+
+def ajustar_formulas_para_calc(wb):
+    """No-op de retrocompatibilidad para `--compat libreoffice`.
+
+    Antes esta función calificaba alias acortados. Ahora todas las fórmulas se
+    escriben correctamente en el generador, así que no hay nada que reescribir:
+    la bandera se conserva y ambos libros tienen las mismas fórmulas y resultados.
+    """
+    return wb
+
+
 CABECERAS_CATALOGO = (
     "Marca",
     "Tipo",
@@ -96,6 +168,309 @@ NOTA_NU_BANCO = (
     "requiere verificación con fuente oficial. Sin lógica que altere el régimen ni automatice "
     "el cambio de clasificación; la entidad pagadora y el periodo determinan el tratamiento."
 )
+
+
+NOTA_REFERENCIA_LOCAL = (
+    "Dato leído del XML de la constancia local: entidad pagadora y periodo. "
+    "Solo referencia; no calcula, no dictamina y no automatiza ningún régimen."
+)
+NOTA_SIN_XML = (
+    "Sin XML de constancia: entidad, RFC y vigencia no confirmados; "
+    + PENDIENTE + ". Solo referencia, sin cálculo ni dictamen."
+)
+
+
+def _etiqueta_local(elemento):
+    """Nombre de etiqueta sin namespace (los CFDI usan namespaces del SAT)."""
+    if not isinstance(elemento.tag, str):
+        return ""
+    return elemento.tag.rsplit("}", 1)[-1]
+
+
+def _valor_atributo(elemento, nombre):
+    if elemento is None:
+        return PENDIENTE
+    valor = elemento.get(nombre, "").strip()
+    return valor or PENDIENTE
+
+
+def extraer_entidad_xml(ruta_xml):
+    """Extrae entidad legal, RFC de la entidad y periodo de un CFDI de retenciones.
+
+    Los datos se leen de los atributos RfcE y NomDenRazSocE del elemento Emisor
+    (nunca del Receptor/contribuyente); el periodo, del elemento Periodo. Todo
+    dato ausente, vacío o ilegible se escribe como PENDIENTE. No calcula ni
+    dictamina: solo reporta lo que consta en el XML.
+    """
+    resultado = {
+        "entidad": PENDIENTE, "rfc": PENDIENTE,
+        "desde": PENDIENTE, "hasta": PENDIENTE,
+    }
+    try:
+        raiz = ET.parse(Path(ruta_xml)).getroot()
+    except (ET.ParseError, OSError, ValueError):
+        return resultado
+    emisor = next((el for el in raiz.iter() if _etiqueta_local(el) == "Emisor"), None)
+    periodo = next((el for el in raiz.iter() if _etiqueta_local(el) == "Periodo"), None)
+    resultado["entidad"] = _valor_atributo(emisor, "NomDenRazSocE")
+    resultado["rfc"] = _valor_atributo(emisor, "RfcE")
+    ejercicio = _valor_atributo(periodo, "Ejercicio")
+    mes_ini = _valor_atributo(periodo, "MesIni")
+    mes_fin = _valor_atributo(periodo, "MesFin")
+    if PENDIENTE not in (ejercicio, mes_ini):
+        resultado["desde"] = f"{ejercicio}-{mes_ini}"
+    if PENDIENTE not in (ejercicio, mes_fin):
+        resultado["hasta"] = f"{ejercicio}-{mes_fin}"
+    return resultado
+
+
+def filas_catalogo_base():
+    """Catálogo público: solo la marca Nu y campos no confirmados."""
+    return [
+        ("Nu", PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, NOTA_NU_SOFIPO),
+        ("Nu", PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, NOTA_NU_BANCO),
+    ]
+
+
+def construir_catalogo_local(datos, carpeta_xml):
+    """Arma el catálogo local a partir de los XML de las constancias.
+
+    `datos` son las filas de leer_constancias (C = marca comercial, D = tipo,
+    X = documento). Solo se leen .xml que existen en `carpeta_xml`; si el
+    documento no es XML o el dato falta, se escribe PENDIENTE. La marca y el
+    periodo se guardan en columnas separadas: ninguno decide el régimen.
+    """
+    filas = list(filas_catalogo_base())
+    for dato in datos:
+        marca = str(dato.get("C") or "").strip() or PENDIENTE
+        tipo = str(dato.get("D") or "").strip() or PENDIENTE
+        documento = str(dato.get("X") or "").strip()
+        extraido = {
+            "entidad": PENDIENTE, "rfc": PENDIENTE,
+            "desde": PENDIENTE, "hasta": PENDIENTE,
+        }
+        nota = NOTA_SIN_XML
+        if documento.lower().endswith(".xml"):
+            ruta = Path(carpeta_xml) / Path(documento).name
+            if ruta.is_file():
+                extraido = extraer_entidad_xml(ruta)
+                nota = NOTA_REFERENCIA_LOCAL
+        valores = (marca, tipo, extraido["entidad"], extraido["rfc"],
+                   extraido["desde"], extraido["hasta"], nota)
+        if re.search(r"\bnu\b", marca, re.IGNORECASE):
+            # Nu: etapa SOFIPO con el emisor del XML; la etapa como banco
+            # desde el 6 de agosto de 2026 sigue pendiente en la segunda fila.
+            filas[0] = valores[:6] + (NOTA_NU_SOFIPO,)
+        else:
+            filas.append(valores)
+    return filas
+
+
+def _sin_acentos(texto):
+    return "".join(c for c in unicodedata.normalize("NFD", texto)
+                   if unicodedata.category(c) != "Mn")
+
+
+def _xmls_de(carpeta):
+    """Devuelve los XML de una carpeta, sin reordenar ni renombrar archivos."""
+    if not carpeta.is_dir():
+        return []
+    return sorted(p for p in carpeta.rglob("*")
+                  if p.is_file() and p.suffix.lower() == ".xml")
+
+
+def _total_de_xml(ruta):
+    try:
+        raiz = ET.parse(ruta).getroot()
+    except (ET.ParseError, OSError, ValueError):
+        return None
+    if _etiqueta_local(raiz) != "Comprobante":
+        return None
+    return _numero(raiz.get("Total"))
+
+
+def leer_cfdi(carpeta):
+    """Control informativo: cuenta y total de CFDI emitidos."""
+    importes = [t for t in (_total_de_xml(p) for p in _xmls_de(carpeta)) if t is not None]
+    return {"archivos": len(importes), "total": sum(importes) if importes else None}
+
+
+def leer_deducibles(carpeta):
+    """Facturas de gasto: cuenta y total, solo para los otros regímenes."""
+    importes = [t for t in (_total_de_xml(p) for p in _xmls_de(carpeta)) if t is not None]
+    return {"archivos": len(importes), "total": sum(importes) if importes else None}
+
+
+def limite_deducciones_personales(ingresos, uma_anual):
+    """MIN(5 × UMA anual, 15 % × ingresos), sin redondeo intermedio."""
+    return min(5 * uma_anual, 0.15 * ingresos)
+
+
+def rutas_fuentes_locales(ruta_csv):
+    """Las fuentes de D6 solo se consultan junto a un CSV local de constancias."""
+    ruta = Path(ruta_csv).resolve()
+    if ruta.parent.name != "2025" or ruta.parent.parent.name != "constancias":
+        return None
+    entradas = ruta.parent.parent.parent
+    return {
+        "declaraciones": entradas / "declaraciones" / "2025",
+        "cfdi": entradas / "cfdi" / "2025",
+        "deducibles": entradas / "deducibles" / "2025",
+    }
+
+
+def leer_fuentes_locales(ruta_csv):
+    rutas = rutas_fuentes_locales(ruta_csv)
+    if rutas is None:
+        return None
+    return {
+        "declaraciones": leer_declaraciones_2025(rutas["declaraciones"]),
+        "cfdi": leer_cfdi(rutas["cfdi"]),
+        "deducibles": leer_deducibles(rutas["deducibles"]),
+    }
+
+
+def extraer_texto_pdf(ruta):
+    """Texto plano de un PDF con pypdf; '' si no se puede leer.
+
+    El documento se consume tal cual (acuse o línea de captura): no se pide al
+    usuario que lo reordene ni se renombra. Sin texto extraíble no se inventa dato.
+    """
+    try:
+        lector = PdfReader(str(ruta))
+        return "\n".join((pagina.extract_text() or "") for pagina in lector.pages)
+    except Exception:
+        return ""
+
+
+def _linea_es_importe(linea):
+    """True si la línea contiene solo un importe (sin fecha, tasa ni texto)."""
+    return bool(re.fullmatch(r"\$?\s*\d[\d,]*(?:\.\d{1,2})?", linea.strip()))
+
+
+def _ultimo_importe(linea):
+    """Último número de una línea con etiqueta, normalizando comas y $."""
+    limpio = str(linea).replace("$", "").replace(",", "")
+    numeros = re.findall(r"-?\d+(?:\.\d{1,2})?", limpio)
+    return float(numeros[-1]) if numeros else None
+
+
+def parsear_declaracion(texto):
+    """Extrae ingreso mensual e ISR pagado del acuse o de la determinación.
+
+    Con pypdf se localizan dos etiquetas: 'TOTAL DE INGRESOS EFECTIVAMENTE
+    COBRADOS' (el importe va en la línea siguiente) y 'Cantidad a pagar'
+    (el importe va en la misma línea). Si falta alguna o el cociente ISR/ingreso
+    es inverosímil, el mes queda marcado como no confiable y no se usa.
+    """
+    resultado = {"ingreso": None, "isr": None, "confiable": False}
+    if not texto:
+        return resultado
+    lineas = [linea.strip() for linea in texto.replace("\u00a0", " ").splitlines()
+              if "---PAGINA---" not in linea]
+    normales = [_sin_acentos(linea).upper() for linea in lineas]
+
+    indice = next((i for i, linea in enumerate(normales)
+                   if "TOTAL DE INGRESOS EFECTIVAMENTE" in linea), None)
+    ingreso = None
+    if indice is not None:
+        for aux in lineas[indice + 1:indice + 5]:
+            if _linea_es_importe(aux):
+                ingreso = _ultimo_importe(aux)
+                break
+    if ingreso is None or ingreso <= 0:
+        indice = next((i for i, linea in enumerate(normales)
+                       if "TOTAL DE INGRESOS AMPARADOS POR COMPROBANTES FISCALES" in linea), None)
+        if indice is not None:
+            for aux in lineas[indice + 1:indice + 6]:
+                if _linea_es_importe(aux):
+                    candidato = _ultimo_importe(aux)
+                    if candidato is not None and candidato > 0:
+                        ingreso = candidato
+                        break
+    if ingreso is None or ingreso <= 0:
+        indice = next((i for i, linea in enumerate(normales)
+                       if "TOTAL DE INGRESOS PERCIBIDOS POR LA ACTIVIDAD" in linea), None)
+        if indice is not None:
+            for aux in lineas[indice + 1:indice + 4]:
+                candidato = _ultimo_importe(aux)
+                if candidato is not None and candidato > 0:
+                    ingreso = candidato
+                    break
+    if ingreso is None or ingreso <= 0:
+        indice = next((i for i, linea in enumerate(normales)
+                       if "INGRESOS COBRADOS SIN IMPUESTOS" in linea), None)
+        if indice is not None:
+            for aux in lineas[indice:indice + 2]:
+                candidato = _ultimo_importe(aux)
+                if candidato is not None and candidato > 0:
+                    ingreso = candidato
+                    break
+
+    isr = None
+    for i, linea in enumerate(normales):
+        if "CANTIDAD A PAGAR" in linea:
+            isr = _ultimo_importe(lineas[i])
+            if isr is not None:
+                break
+    if isr is None or isr <= 0:
+        for i, linea in enumerate(normales):
+            if "IMPUESTO A CARGO" in linea and "A FAVOR" not in linea:
+                isr = _ultimo_importe(lineas[i])
+                if isr is not None and isr > 0:
+                    break
+    if isr is None or isr <= 0:
+        # Cuando el ISR ya fue retenido, "Cantidad a pagar" puede ser 0.00;
+        # en ese caso se usa el ISR retenido a adicionar de la determinación.
+        for i, linea in enumerate(normales):
+            if "ISR RETENIDO A ADICIONAR" in linea:
+                isr = _ultimo_importe(lineas[i])
+                if isr is not None and isr > 0:
+                    break
+
+    resultado = {"ingreso": ingreso, "isr": isr, "confiable": False}
+    if None in (ingreso, isr) or ingreso <= 0 or isr <= 0:
+        return resultado
+    if 0.001 <= isr / ingreso <= 0.08:
+        resultado["confiable"] = True
+    return resultado
+
+
+def consolidar_declaraciones(resultados):
+    """Consolida solo si los ocho meses son confiables; si falta uno, no inventa."""
+    procesados = sum(1 for r in resultados if r.get("confiable"))
+    confiable = procesados == len(MESES_DECLARACION)
+    ingreso = (sum(r["ingreso"] for r in resultados if r.get("confiable"))
+               if confiable else None)
+    isr = (sum(r["isr"] for r in resultados if r.get("confiable"))
+           if confiable else None)
+    return {"meses_procesados": procesados, "ingreso_anual": ingreso,
+            "isr_pagado": isr, "confiable": confiable}
+
+
+def leer_declaraciones_2025(carpeta):
+    """Lee los ocho folders de mayo a diciembre sin reordenarlos ni renombrarlos."""
+    resultados = []
+    for codigo, _, _ in MESES_DECLARACION:
+        mes = carpeta / codigo
+        ingreso = None
+        isr = None
+        if mes.is_dir():
+            # El acuse y la determinación pueden venir en PDFs distintos:
+            # se combinan los datos de todos los archivos del mismo mes.
+            for pdf in sorted(mes.glob("*.pdf")):
+                extraido = parsear_declaracion(extraer_texto_pdf(pdf))
+                candidato = extraido.get("ingreso")
+                if candidato is not None and candidato > 0 and (ingreso is None or ingreso <= 0):
+                    ingreso = candidato
+                candidato = extraido.get("isr")
+                if candidato is not None and candidato > 0 and (isr is None or isr <= 0):
+                    isr = candidato
+        confiable = False
+        if None not in (ingreso, isr) and ingreso > 0 and isr > 0:
+            confiable = 0.001 <= isr / ingreso <= 0.08
+        resultados.append({"ingreso": ingreso, "isr": isr, "confiable": confiable})
+    return consolidar_declaraciones(resultados)
 
 
 def estilo(ws, celda, relleno=None, negrita=False, formato=None, alineacion=None):
@@ -133,6 +508,11 @@ def desbloquear(ws, celdas):
         ws[coord].protection = Protection(locked=False)
 
 
+def bloquear(ws, celdas):
+    for coord in celdas:
+        ws[coord].protection = Protection(locked=True)
+
+
 def anadir_nombre(wb, nombre, hoja, rango):
     dn = DefinedName(nombre, attr_text=f"'{hoja}'!{rango}")
     try:
@@ -161,7 +541,7 @@ def hoja_parametros(wb, anio):
          "https://www.inegi.org.mx/temas/uma/", "29/11/2026", "UMA diaria × 30.4", "Verificado"),
         ("UMA anual", anual, anio, "Ley UMA / INEGI", "Art. 4", "Vigente 01-feb a 31-ene",
          "https://www.inegi.org.mx/temas/uma/", "29/11/2026", "UMA mensual × 12", "Verificado"),
-        ("5 × UMA anual", "=B7*5", anio, "RMF 3.16.6", "93 XX(a)", "30-12-2024 / 28-12-2025",
+        ("5 × UMA anual", "=B7*5", anio, "RMF 3.16.6", "93 XX(a)", "30-12-2024" if anio == 2025 else "28-12-2025",
          "https://www.sat.gob.mx/", "29/11/2026",
          "Aplica literalmente a cuentas bancarias; para SOFIPO es interpretación no confirmada", "Parcial"),
         ("Tasa retención anual", TASA[anio], anio, "LIF", "Art. 21" if anio == 2025 else "Art. 24",
@@ -248,10 +628,31 @@ def hoja_parametros(wb, anio):
     return ws
 
 
-def hoja_inicio(wb):
+def hoja_inicio(wb, anio, fuentes=None):
     ws = wb.active
     ws.title = "Inicio y guía"
-    titulo(ws, "PLANTILLA AUDITABLE DE ISR POR INTERESES — 2025 / 2026", "F1")
+    titulo(ws, f"PLANTILLA AUDITABLE DE ISR POR INTERESES — {anio}", "F1")
+    reglas = (
+        "Exención SOFIPO en términos de UMA (inciso b), cómputo global entre "
+        "SOFIPO distintas, financieras comunitarias, "
+    )
+    reglas += ("facilidad de $20,000 para 2025" if anio == 2025 else
+               "facilidades no verificadas para el ejercicio")
+    reglas += (" y criterios SAT no confirmados. Aparecen como 'Pendiente de validar'."
+               if anio == 2025 else
+               ". Aparecen como 'Pendiente de validar'; la facilidad de asalariados "
+               "no se asume sin fuente propia del ejercicio.")
+    diferencias = (
+        "Art. 135: pago definitivo si solo intereses del Cap. VI y ≤ $100,000. "
+        "Art. 150: no presentar anual si solo Caps. I y VI, suma ≤ $400,000, interés real "
+        "≤ $100,000 y retención aplicada. Art. 93 XX: exención por saldo promedio diario, "
+        "no por monto de intereses. "
+    )
+    diferencias += (
+        "RMF 3.17.11: facilidad de anual 2025 con intereses nominales ≤ $20,000."
+        if anio == 2025 else
+        "Para 2026 no se asume la facilidad de anual de asalariados sin fuente propia."
+    )
     bloques = [
         ("ADVERTENCIA", "Herramienta de simulación. No es declaración oficial ni asesoría fiscal individual. "
                         "Los resultados dependen de los datos capturados y de supuestos editables."),
@@ -262,18 +663,25 @@ def hoja_inicio(wb):
                                         "y nombre del documento. Si falta un dato, anótalo en Notas; no lo inventes."),
         ("CELDAS EDITABLES", "Amarillo = captura manual. Azul = fórmula nativa (protegida). Gris = parámetro/fuente. "
                              "Rojo = alerta. El texto de la alerta siempre acompaña al color."),
-        ("REGLAS QUE NO SE AUTOMATIZAN", "Exención SOFIPO en términos de UMA (inciso b), cómputo global entre "
-                                         "SOFIPO distintas, financieras comunitarias, facilidad de $20,000 para 2026 "
-                                         "y criterios SAT no confirmados. Aparecen como 'Pendiente de validar'."),
+        ("FORMATO Y PROTECCIÓN", "Puedes ensanchar columnas, ajustar la altura de filas y cambiar el formato visual "
+                                  "(colores, fuentes, anchos) sin alterar los cálculos. La protección de hoja permite "
+                                  "ese formato. No desactives la protección. No edites las celdas azules: son "
+                                  "fórmulas nativas; no pegues valores sobre ellas. Las grises son parámetros de "
+                                  "consulta y las amarillas son las únicas de captura."),
+        ("CAPTURA ÚNICA Y B15", "En cada hoja de escenario, B15 ('Base gravable sin intereses') "
+                              "es una celda calculada (fórmula), no de captura: no pegues valores en ella. "
+                              "La captura se hace únicamente en las celdas amarillas de esta hoja: "
+                              "B16 'Ingreso anual de la actividad' y B17 'Interés real gravado'. "
+                              "B10 y B7 de RESICO, Sueldos y Actividad empresarial son fórmulas "
+                              "(=IngresoAnual y =InteresRealCapturado) que leen esas celdas únicas; "
+                              "cambiar la celda única actualiza los tres escenarios con el mismo "
+                              "ingreso base e interés."),
+        ("REGLAS QUE NO SE AUTOMATIZAN", reglas),
         ("GLOSARIO", "Interés nominal = rendimiento antes de inflación. Interés real = nominal menos ajuste por "
                      "inflación (Art. 134). Saldo promedio diario = suma de saldos diarios ÷ días, sin intereses "
                      "devengados no pagados. Retención = ISR retenido por el pagador, en general pago provisional. "
                      "Saldo a cargo = impuesto mayor que créditos. Saldo a favor = créditos mayores que impuesto."),
-        ("DIFERENCIAS IMPORTANTES", "Art. 135: pago definitivo si solo intereses del Cap. VI y ≤ $100,000. "
-                                    "Art. 150: no presentar anual si solo Caps. I y VI, suma ≤ $400,000, interés real "
-                                    "≤ $100,000 y retención aplicada. Art. 93 XX: exención por saldo promedio diario, "
-                                    "no por monto de intereses. RMF 3.17.11: facilidad de anual 2025 con intereses "
-                                    "nominales ≤ $20,000."),
+        ("DIFERENCIAS IMPORTANTES", diferencias),
         ("FUENTES", "Ver hoja 'Matriz jurídica y criterios' y docs/matriz_juridica.md. "
                     "Verificación: 29/11/2026."),
         ("PARCIALIDADES (RMF 3.17.3)", "Con impuesto a cargo se puede pagar el saldo hasta en seis "
@@ -282,6 +690,8 @@ def hoja_inicio(wb):
                     "tarifa anual. La RMF aplicable depende del ejercicio de la declaración. Nota "
                     "informativa: no automatiza ningún cálculo."),
     ]
+    if anio == 2025:
+        bloques.append(("DECISIÓN ANUAL 2025 (H1)", NOTA_DECISION_ANUAL))
     r = 3
     for titulo_bloque, texto in bloques:
         ws.cell(r, 1, titulo_bloque)
@@ -291,10 +701,46 @@ def hoja_inicio(wb):
         ws.cell(r, 2, texto)
         estilo(ws, f"B{r}", AMARILLO, alineacion="left")
         ws[f"B{r}"].alignment = Alignment(wrap_text=True, vertical="top")
-        ws.row_dimensions[r].height = 46
+        ws.row_dimensions[r].height = (60 if titulo_bloque in
+                                       ("FORMATO Y PROTECCIÓN", "CAPTURA ÚNICA Y B15",
+                                        "PARCIALIDADES (RMF 3.17.3)") else 46)
         r += 1
-    ws.row_dimensions[r - 1].height = 60  # La nota de parcialidades es más larga.
-    ancho(ws, {"A": 26, "B": 24, "C": 24, "D": 24, "E": 24, "F": 24})
+
+    # Fila en blanco (14) y zona de captura única (15-17).
+    ws.merge_cells(start_row=FILA_TITULO_CAPTURA, start_column=1,
+                   end_row=FILA_TITULO_CAPTURA, end_column=6)
+    cabecera = ws.cell(FILA_TITULO_CAPTURA, 1,
+                       "CAPTURA ÚNICA — celdas amarillas editables (un solo lugar por libro)")
+    estilo(ws, f"A{FILA_TITULO_CAPTURA}", TITULO, negrita=True)
+    cabecera.font = Font(bold=True, color="FFFFFF")
+
+    declaraciones = (fuentes or {}).get("declaraciones") or {}
+    ingreso_real = declaraciones.get("ingreso_anual") if declaraciones.get("confiable") else None
+    for fila, etiqueta, valor, nombre, nota in (
+        (FILA_INGRESO_UNICO, "Ingreso anual de la actividad",
+         EJEMPLO_INGRESO_ANUAL if ingreso_real is None else ingreso_real,
+         NOMBRE_INGRESO_ANUAL, "Alimenta B10 de RESICO, Sueldos y Actividad empresarial."),
+        (FILA_INTERES_UNICO, "Interés real gravado", EJEMPLO_INTERES_REAL,
+         NOMBRE_INTERES_REAL, "Alimenta B7 de las tres hojas. No se aplica tasa RESICO a intereses."),
+    ):
+        texto_nota = MARCADOR_EJEMPLO + ". " + nota + " Nombre de rango: " + nombre + "."
+        if fila == FILA_INGRESO_UNICO and ingreso_real is not None:
+            texto_nota = (MARCADOR_DECLARACIONES + " ("
+                          + str(declaraciones["meses_procesados"]) + " meses). " + nota
+                          + " Nombre de rango: " + nombre + ". "
+                          + MARCADOR_EJEMPLO + " si se decide reemplazar por datos propios.")
+        ws.cell(fila, 1, etiqueta)
+        estilo(ws, f"A{fila}", GRIS, negrita=True, alineacion="left")
+        ws.cell(fila, 2, valor)
+        estilo(ws, f"B{fila}", AMARILLO, formato='"$"#,##0.00')
+        ws.merge_cells(start_row=fila, start_column=3, end_row=fila, end_column=6)
+        ws.cell(fila, 3, texto_nota)
+        estilo(ws, f"C{fila}", GRIS, alineacion="left")
+        ws[f"C{fila}"].alignment = Alignment(wrap_text=True, vertical="top")
+        ws.row_dimensions[fila].height = 34
+    desbloquear(ws, [CELDA_INGRESO_UNICO, CELDA_INTERES_UNICO])
+
+    ancho(ws, {"A": 34, "B": 24, "C": 24, "D": 24, "E": 24, "F": 24})
     return ws
 
 
@@ -341,7 +787,28 @@ MATRIZ = [
 ]
 
 
-def hoja_matriz(wb):
+def filas_matriz(anio):
+    """Devuelve la matriz canónica adaptada al ejercicio del libro."""
+    tasa = "0.50%" if anio == 2025 else "0.90%"
+    url_lif = ("https://www.diputados.gob.mx/LeyesBiblio/abro/lif_2025/"
+               "Ley_de_Ingresos_2025-Abro.pdf" if anio == 2025 else
+               "https://www.diputados.gob.mx/LeyesBiblio/pdf/LIF_2026.pdf")
+    filas = []
+    for fila in MATRIZ:
+        if fila[0] == "Facilidad asalariados" and anio == 2026:
+            continue  # Regla de otro ejercicio: no se traslada sin fuente propia.
+        fila = list(fila)
+        if fila[2] == "2025/2026":
+            fila[2] = str(anio)
+        if fila[0] == "Retención ordinaria":
+            fila[1] = f"LISR art. 135 + LIF art. {21 if anio == 2025 else 24}"
+            fila[3] = f"Tasa sobre capital, como pago provisional: {tasa} en {anio}"
+            fila[4] = url_lif
+        filas.append(tuple(fila))
+    return filas
+
+
+def hoja_matriz(wb, anio):
     ws = wb.create_sheet("Matriz jurídica y criterios")
     titulo(ws, "Matriz jurídica — cada fórmula se vincula a una disposición", "G1")
     ws["A2"] = "Riesgo = nivel de interpretación. Los puntos en rojo no se automatizan sin validación profesional."
@@ -350,7 +817,7 @@ def hoja_matriz(wb):
     for c, h in enumerate(heads, 1):
         ws.cell(4, c, h)
         estilo(ws, f"{get_column_letter(c)}4", GRIS, negrita=True, alineacion="center")
-    for r, fila in enumerate(MATRIZ, 5):
+    for r, fila in enumerate(filas_matriz(anio), 5):
         for c, val in enumerate(fila, 1):
             ws.cell(r, c, val)
             relleno = ROJO if fila[6] in ("Alto", "Medio-Alto") else (VERDE if fila[6] == "Bajo" else AMARILLO)
@@ -371,7 +838,7 @@ CABECERA_CAPTURA = [
     "Documento fuente", "Notas", "Faltante (fórmula)", "Estado (fórmula)",
 ]
 
-def hoja_captura(wb, datos):
+def hoja_captura(wb, datos, anio):
     ws = wb.create_sheet("Captura de constancias")
     titulo(ws, "Captura de constancias — una fila por institución / cuenta / instrumento", "AA1")
     ws["A2"] = "Amarillo = editable. No inventes datos: si faltan, escríbelos en Notas. La constancia prevalece sobre el cálculo."
@@ -402,7 +869,7 @@ def hoja_captura(wb, datos):
         estilo(ws, f"Q{r}", AZUL, formato='"$"#,##0.00')
         estilo(ws, f"R{r}", AZUL, formato='"$"#,##0.00')
 
-    dv_ej = DataValidation(type="list", formula1='"2025,2026"', allow_blank=True)
+    dv_ej = DataValidation(type="list", formula1=f'"{anio}"', allow_blank=True)
     dv_ti = DataValidation(type="list",
                            formula1='"SOFIPO,SOCAP,Banco,Casa de bolsa,Gubernamental,Otro"', allow_blank=True)
     dv_pr = DataValidation(type="list",
@@ -427,7 +894,7 @@ def hoja_captura(wb, datos):
     return ws
 
 
-def hoja_clasificacion(wb):
+def hoja_clasificacion(wb, anio):
     ws = wb.create_sheet("Clasificación de inversiones")
     titulo(ws, "Clasificación de inversiones — Art. 93 fracción XX y RMF 3.16.6", "K1")
     ws["A2"] = "Control editable:"
@@ -446,13 +913,13 @@ def hoja_clasificacion(wb):
         estilo(ws, f"{get_column_letter(c)}4", GRIS, negrita=True, alineacion="center")
     for r in range(5, 35):
         for c, col in enumerate(["A", "C", "D", "E", "B"], 1):
-            ws.cell(r, c, f"=Captura!{col}{r}")
+            ws.cell(r, c, f"={REF_CAPTURA}{col}{r}")
             estilo(ws, f"{get_column_letter(c)}{r}", AZUL)
         ws[f"F{r}"] = f'=IF(OR(C{r}="SOFIPO",C{r}="SOCAP",C{r}="Banco"),"Sí","No")'
         ws[f"G{r}"] = (f'=IF(F{r}="No","",IF(OR(C{r}="SOFIPO",C{r}="SOCAP"),'
-                       f'IF($B$2="Sí",5*IF(E{r}=2025,UMA2025_Anual,UMA2026_Anual),"Pendiente de validar"),'
-                       f'5*IF(E{r}=2025,UMA2025_Anual,UMA2026_Anual)))')
-        ws[f"H{r}"] = f'=IF(ISNUMBER(Captura!H{r}),Captura!H{r},"")'
+                       f'IF($B$2="Sí",5*UMA{anio}_Anual,"Pendiente de validar"),'
+                       f'5*UMA{anio}_Anual))')
+        ws[f"H{r}"] = f'=IF(ISNUMBER({REF_CAPTURA}H{r}),{REF_CAPTURA}H{r},"")'
         ws[f"I{r}"] = (f'=IF(F{r}="No","No exento / Requiere validación",'
                        f'IF(NOT(ISNUMBER(G{r})),"Requiere revisión",'
                        f'IF(H{r}="","Requiere revisión",'
@@ -478,8 +945,12 @@ def hoja_clasificacion(wb):
     return ws
 
 
-def hoja_catalogo(wb):
-    """Catálogo por entidad pagadora + periodo; dato sin verificar queda pendiente."""
+def hoja_catalogo(wb, filas=None):
+    """Catálogo por entidad pagadora + periodo; dato sin verificar queda pendiente.
+
+    Sin `filas` se genera el catálogo público (placeholders). Con `filas` se
+    genera el catálogo local con los datos leídos de los XML de constancias.
+    """
     ws = wb.create_sheet("Catálogo de instituciones")
     titulo(ws, "Catálogo de instituciones — clasificación por entidad pagadora + periodo", "G1")
     ws.merge_cells("A2:G2")
@@ -497,10 +968,7 @@ def hoja_catalogo(wb):
         estilo(ws, f"{get_column_letter(c)}4", GRIS, negrita=True, alineacion="center")
     ws.row_dimensions[4].height = 30
 
-    filas = [
-        ("Nu", PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, NOTA_NU_SOFIPO),
-        ("Nu", PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, PENDIENTE, NOTA_NU_BANCO),
-    ]
+    filas = list(filas_catalogo_base() if filas is None else filas)
     for r, fila in enumerate(filas, 5):
         for c, val in enumerate(fila, 1):
             ws.cell(r, c, val)
@@ -513,18 +981,21 @@ def hoja_catalogo(wb):
     return ws
 
 
+# (ejercicio, régimen, deducciones, provisionales, retención empleador/actividad,
+#  retención a intereses). El ingreso y el interés ya no se repiten aquí: se
+#  capturan una sola vez en "Inicio y guía" (D4).
 ESCENARIOS = [
-    (2025, "RESICO", 500000, 0, 0, 0, 30000, 270),
-    (2025, "Sueldos", 300000, 50000, 0, 12000, 30000, 270),
-    (2025, "Actividad empresarial", 800000, 200000, 60000, 0, 30000, 270),
-    (2026, "RESICO", 500000, 0, 0, 0, 30000, 270),
-    (2026, "Sueldos", 300000, 50000, 0, 12000, 30000, 270),
-    (2026, "Actividad empresarial", 800000, 200000, 60000, 0, 30000, 270),
+    (2025, "RESICO", 0, 0, 0, 270),
+    (2025, "Sueldos", 50000, 0, 12000, 270),
+    (2025, "Actividad empresarial", 200000, 60000, 0, 270),
+    (2026, "RESICO", 0, 0, 0, 270),
+    (2026, "Sueldos", 50000, 0, 12000, 270),
+    (2026, "Actividad empresarial", 200000, 60000, 0, 270),
 ]
 
 
-def hoja_escenario(wb, anio, regimen, ingresos, deducciones, provisionales, ret_emp,
-                   intereses, ret_intereses):
+def hoja_escenario(wb, anio, regimen, deducciones, provisionales, ret_emp,
+                   ret_intereses, fuentes=None):
     nombre = f"{anio} {regimen}"
     ws = wb.create_sheet(nombre)
     titulo(ws, f"{nombre} — escenario ilustrativo", "C1")
@@ -532,6 +1003,13 @@ def hoja_escenario(wb, anio, regimen, ingresos, deducciones, provisionales, ret_
     estilo(ws, "A2", AMARILLO)
     ws["A3"] = "Los intereses no se multiplican por tasas RESICO. Si hay RESICO y Cap. VI, se determinan de forma independiente (RMF 3.13.8)."
     estilo(ws, "A3", ROJO)
+
+    if anio == 2025 and regimen in ("Sueldos", "Actividad empresarial"):
+        declaraciones = (fuentes or {}).get("declaraciones") or {}
+        deducibles = (fuentes or {}).get("deducibles") or {}
+        if declaraciones.get("confiable") and deducibles.get("total") is not None:
+            limite = limite_deducciones_personales(declaraciones["ingreso_anual"], UMA[anio][2])
+            deducciones = min(deducibles["total"], limite)
 
     def fila(r, etiqueta, valor, tipo="formula", formato='"$"#,##0.00', nota=""):
         ws.cell(r, 1, etiqueta)
@@ -546,20 +1024,24 @@ def hoja_escenario(wb, anio, regimen, ingresos, deducciones, provisionales, ret_
 
     fila(4, "Ejercicio", anio, "fijo", "0", "Coherente con la hoja")
     fila(5, "Régimen", regimen, "fijo", "General", "RESICO / Sueldos / Actividad empresarial")
-    suma_intereses = (f'=IF(B7<>"",B7,SUMIFS(Captura!$R$5:$R$34,Captura!$B$5:$B$34,B4,'
-                      f'Clasificación!$I$5:$I$34,"No cumple condición de exención")+'
-                      f'SUMIFS(Captura!$R$5:$R$34,Captura!$B$5:$B$34,B4,'
-                      f'Clasificación!$I$5:$I$34,"No exento / Requiere validación"))')
+    suma_intereses = (f'=IF(B7<>"",B7,SUMIFS({REF_CAPTURA}$R$5:$R$34,{REF_CAPTURA}$B$5:$B$34,B4,'
+                      f'{REF_CLASIFICACION}$I$5:$I$34,"No cumple condición de exención")+'
+                      f'SUMIFS({REF_CAPTURA}$R$5:$R$34,{REF_CAPTURA}$B$5:$B$34,B4,'
+                      f'{REF_CLASIFICACION}$I$5:$I$34,"No exento / Requiere validación"))')
     fila(6, "Interés real gravado", suma_intereses, "formula", '"$"#,##0.00',
-         "De constancias; override manual en B7")
-    fila(7, "Interés real gravado (override manual)", intereses, "input", '"$"#,##0.00',
-         "Ejemplo. Borrar para usar las constancias")
+         "De constancias si se deja vacía la captura única en B7")
+    fila(7, "Interés real gravado (captura única)",
+         f"={NOMBRE_INTERES_REAL}", "formula", '"$"#,##0.00',
+         "Celda única en 'Inicio y guía'; " + MARCADOR_EJEMPLO)
     fila(8, "ISR retenido a intereses (constancias)",
-         f'=SUMIFS(Captura!$T$5:$T$34,Captura!$B$5:$B$34,B4)', "formula")
+         f'=SUMIFS({REF_CAPTURA}$T$5:$T$34,{REF_CAPTURA}$B$5:$B$34,B4)', "formula")
     fila(9, "ISR retenido a intereses (override manual)", ret_intereses, "input", '"$"#,##0.00',
          "Ejemplo. Borrar para usar las constancias")
-    fila(10, "Ingresos del régimen / sueldos", ingresos, "input")
-    fila(11, "Deducciones autorizadas / personales", deducciones, "input")
+    fila(10, "Ingreso anual de la actividad (captura única)",
+         f"={NOMBRE_INGRESO_ANUAL}", "formula", '"$"#,##0.00',
+         "Celda única en 'Inicio y guía'; " + MARCADOR_EJEMPLO)
+    fila(11, "Deducciones autorizadas / personales", deducciones, "input",
+         nota=NOTA_LIMITE_DEDUCCIONES if regimen != "RESICO" else NOTA_RESICO_SIN_DEDUCCIONES)
     fila(12, "Pagos provisionales", provisionales, "input")
     fila(13, "ISR retenido por empleador / actividad", ret_emp, "input")
 
@@ -584,7 +1066,7 @@ def hoja_escenario(wb, anio, regimen, ingresos, deducciones, provisionales, ret_
          '=IF(AND(B4<>2025,B4<>2026),"Ejercicio inválido",IF(OR(B6="",B10=""),"Faltan datos","OK"))',
          "formula", "General")
     fila(30, "Alerta de clasificación",
-         '=IF(COUNTIF(Clasificación!$I$5:$I$34,"Requiere revisión")>0,'
+         f'=IF(COUNTIF({REF_CLASIFICACION}$I$5:$I$34,"Requiere revisión")>0,'
          '"Requiere revisión: hay instrumentos sin clasificar","OK")', "formula", "General")
 
     # Tarifa visible y desglosada
@@ -615,7 +1097,24 @@ def hoja_escenario(wb, anio, regimen, ingresos, deducciones, provisionales, ret_
     ws["A41"].alignment = Alignment(wrap_text=True)
     ws.row_dimensions[41].height = 30
 
-    desbloquear(ws, [f"B{r}" for r in (7, 9, 10, 11, 12, 13)])
+    # D6: la base RESICO no se toca; el límite legal vive como fórmula nativa
+    # en los regímenes que sí admiten deducciones.
+    ws["A43"] = "Deducciones y límite legal"
+    estilo(ws, "A43", TITULO, negrita=True)
+    ws["A43"].font = Font(bold=True, color="FFFFFF")
+    if regimen == "RESICO":
+        ws["B43"] = NOTA_RESICO_SIN_DEDUCCIONES
+        estilo(ws, "B43", ROJO, alineacion="left")
+    else:
+        ws["A43"] = "Límite legal de deducciones personales (Art. 151)"
+        ws["B43"] = f"=MIN(5*UMA{anio}_Anual,15%*{NOMBRE_INGRESO_ANUAL})"
+        estilo(ws, "B43", AZUL, formato='"$"#,##0.00')
+        ws["A44"] = "Nota"
+        ws["B44"] = NOTA_LIMITE_DEDUCCIONES
+        estilo(ws, "B44", GRIS, alineacion="left")
+    ws["B43"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[43].height = 46
+    desbloquear(ws, [f"B{r}" for r in (9, 11, 12, 13)])
     ws.conditional_formatting.add("B25:B26", FormulaRule(
         formula=["B25>0"], fill=PatternFill("solid", fgColor=ROJO)))
     ancho(ws, {"A": 42, "B": 32, "C": 60})
@@ -623,16 +1122,17 @@ def hoja_escenario(wb, anio, regimen, ingresos, deducciones, provisionales, ret_
     return ws
 
 
-def hoja_comparador(wb):
+def hoja_comparador(wb, anio):
     ws = wb.create_sheet("Comparador de escenarios")
-    titulo(ws, "Comparador de escenarios — 2025 vs 2026", "H1")
+    titulo(ws, f"Comparador de escenarios — {anio}", "H1")
     heads = ["Escenario", "ISR sin intereses", "ISR con intereses", "ISR incremental",
              "Retenciones", "Saldo a cargo", "Saldo a favor", "Observación"]
     for c, h in enumerate(heads, 1):
         ws.cell(3, c, h)
         estilo(ws, f"{get_column_letter(c)}3", GRIS, negrita=True, alineacion="center")
-    for i, (anio, regimen, *_resto) in enumerate(ESCENARIOS, 4):
-        nombre = f"{anio} {regimen}"
+    escenarios = [esc for esc in ESCENARIOS if esc[0] == anio]
+    for i, esc in enumerate(escenarios, 4):
+        nombre = f"{esc[0]} {esc[1]}"
         ws.cell(i, 1, nombre)
         for c, fila in [(2, 16), (3, 18), (4, 19), (5, 22), (6, 25), (7, 26)]:
             ws.cell(i, c, f"='{nombre}'!B{fila}")
@@ -641,63 +1141,70 @@ def hoja_comparador(wb):
         estilo(ws, f"A{i}", GRIS)
         estilo(ws, f"H{i}", AMARILLO)
         ws[f"H{i}"].alignment = Alignment(wrap_text=True)
-    ws["A11"] = "Tasa de retención aplicada por ejercicio"
-    estilo(ws, "A11", GRIS, negrita=True)
-    ws["B11"] = "=TasaRet2025"
-    ws["C11"] = "=TasaRet2026"
-    for c in ("B11", "C11"):
-        estilo(ws, c, AZUL, formato="0.00%")
-    ws["A12"] = "Diferencia de tasas (puntos porcentuales)"
-    ws["B12"] = "=(C11-B11)*100"
-    estilo(ws, "B12", AZUL, formato="0.00")
-    ancho(ws, {"A": 30, "B": 20, "C": 20, "D": 20, "E": 20, "F": 20, "G": 20, "H": 44})
+    fila = 4 + len(escenarios) + 1
+    ws.cell(fila, 1, f"Tasa de retención {anio} (fuente propia)")
+    estilo(ws, f"A{fila}", GRIS, negrita=True)
+    ws.cell(fila, 2, f"=TasaRet{anio}")
+    estilo(ws, f"B{fila}", AZUL, formato="0.00%")
+    ws.cell(fila + 1, 1,
+            f"Fuente: {FUENTE_LIF[anio]}. Los parámetros de otro ejercicio "
+            "se consultan en su propio libro.")
+    estilo(ws, f"A{fila + 1}", GRIS)
+    ancho(ws, {"A": 36, "B": 20, "C": 20, "D": 20, "E": 20, "F": 20, "G": 20, "H": 44})
     return ws
 
 
-def hoja_pruebas(wb):
+def hoja_pruebas(wb, anio, fuentes=None):
     ws = wb.create_sheet("Pruebas y validación")
-    titulo(ws, "Pruebas y validación — supuestos, esperado y resultado", "F1")
+    titulo(ws, f"Pruebas y validación — ejercicio {anio}", "F1")
     heads = ["Id", "Prueba", "Resultado esperado", "Resultado en el libro", "Estado", "Nota"]
     for c, h in enumerate(heads, 1):
         ws.cell(3, c, h)
         estilo(ws, f"{get_column_letter(c)}3", GRIS, negrita=True, alineacion="center")
+    uanual = UMA[anio][2]
+    limite = 5 * uanual
+    tasa = "0.50%" if anio == 2025 else "0.90%"
     pruebas = [
-        ("T01", "Tasa retención 2025", "0.50%", "=TasaRet2025", "0.005"),
-        ("T02", "Tasa retención 2026", "0.90%", "=TasaRet2026", "0.009"),
-        ("T03", "UMA anual 2025", "$41,273.52", "=UMA2025_Anual", "41273.52"),
-        ("T04", "UMA anual 2026", "$42,794.64", "=UMA2026_Anual", "42794.64"),
-        ("T05", "Límite 5 UMA 2025", "$206,367.60", "=5*UMA2025_Anual", "206367.60"),
-        ("T06", "Límite 5 UMA 2026", "$213,973.20", "=5*UMA2026_Anual", "213973.20"),
-        ("T07", "Saldo a cargo (escenario Sueldos 2025)", ">= 0", "='2025 Sueldos'!B25", "OK"),
-        ("T08", "Saldo a favor", ">= 0", "='2026 Sueldos'!B26", "OK"),
-        ("T09", "Interés no se grava a tasa RESICO", "Independiente", "='2025 RESICO'!B28", "OK"),
-        ("T10", "Punto pendiente documentado", "Pendiente de validar", "='Clasificación de inversiones'!G5", "OK"),
+        ("T01", f"Tasa retención {anio}", tasa, f"=TasaRet{anio}",
+         "0.005" if anio == 2025 else "0.009"),
+        ("T02", f"UMA anual {anio}", f"${uanual:,.2f}", f"=UMA{anio}_Anual", f"{uanual:.2f}"),
+        ("T03", f"Límite 5 UMA {anio}", f"${limite:,.2f}", f"=5*UMA{anio}_Anual", f"{limite:.2f}"),
+        ("T04", f"Saldo a cargo (escenario Sueldos {anio})", ">= 0",
+         f"='{anio} Sueldos'!B25", "OK"),
+        ("T05", "Saldo a favor", ">= 0", f"='{anio} Sueldos'!B26", "OK"),
+        ("T06", "Interés no se grava a tasa RESICO", "Independiente",
+         f"='{anio} RESICO'!B28", "OK"),
+        ("T07", "Punto pendiente documentado", "Pendiente de validar",
+         "='Clasificación de inversiones'!G5", "OK"),
     ]
     for r, (pid, prueba, esperado, formula, criterio) in enumerate(pruebas, 4):
         ws.cell(r, 1, pid)
         ws.cell(r, 2, prueba)
         ws.cell(r, 3, esperado)
         ws.cell(r, 4, formula)
-        if criterio in ("0.005", "0.009", "41273.52", "42794.64", "206367.60", "213973.20"):
+        if criterio in ("0.005", "0.009") or criterio.replace(".", "", 1).isdigit():
             ws.cell(r, 5, f'=IF(ABS(D{r}-{criterio})<0.01,"OK","REVISAR")')
         else:
             ws.cell(r, 5, "Verificar manualmente")
         ws.cell(r, 6, "Ejemplo ilustrativo / validación de parámetros")
         for c in range(1, 7):
             estilo(ws, f"{get_column_letter(c)}{r}", AZUL if c == 4 else GRIS,
-                   formato="0.00%" if pid in ("T01", "T02") else None,
+                   formato="0.00%" if pid == "T01" else None,
                    alineacion="left")
-    r = 16
+    r = 14
     ws.cell(r, 1, "Contraste con la transcripción del video")
     estilo(ws, f"A{r}", TITULO, negrita=True)
     ws[f"A{r}"].font = Font(bold=True, color="FFFFFF")
     contrastes = [
-        ("Retención sobre interés nominal", "Incorrecto", "Art. 135: tasa sobre capital", "LISR 135 + LIF 21/24"),
+        ("Retención sobre interés nominal", "Incorrecto", "Art. 135: tasa sobre capital", "LISR 135"),
         ("ISR plano al interés real", "Incorrecto", "Tarifa progresiva del Art. 152", "LISR 152"),
-        ("2% RESICO al interés", "Incorrecto", "Determinación independiente (RMF 3.13.8)", "LISR 113-E/F + RMF 3.13.8"),
-        ("Exención = 5 UMA por saldo promedio", "Parcial", "Texto legal: salarios mínimos; UMA confirmado solo para bancos", "LISR 93 XX + RMF 3.16.6"),
-        ("Al rebasar, solo excedente gravado", "Incorrecto", "La condición de exención falla; sin prorrateo", "LISR 93 XX"),
-        ("0.50% en 2026", "Incorrecto", "0.90% en 2026 (LIF art. 24)", "LIF 2026"),
+        ("2% RESICO al interés", "Incorrecto", "Determinación independiente (RMF 3.13.8)", "LISR 113-E/F"),
+        ("Exención = 5 UMA por saldo promedio", "Parcial",
+         "Texto legal: salarios mínimos; UMA confirmado solo para bancos", "LISR 93 XX"),
+        ("Al rebasar, solo excedente gravado", "Incorrecto",
+         "La condición de exención falla; sin prorrateo", "LISR 93 XX"),
+        ("Tasa de retención incorrecta", "Incorrecto",
+         f"Tasa vigente {anio}: {tasa} (LIF art. {21 if anio == 2025 else 24})", f"LIF {anio}"),
     ]
     for i, (afirmacion, verdict, correcto, fuente) in enumerate(contrastes, r + 1):
         ws.cell(i, 1, afirmacion)
@@ -707,6 +1214,39 @@ def hoja_pruebas(wb):
         for c in range(1, 5):
             estilo(ws, f"{get_column_letter(c)}{i}", ROJO if verdict == "Incorrecto" else AMARILLO,
                    alineacion="left")
+    # D6: control informativo. El dato declarado manda; los CFDI solo se
+    # contrastan y los deducibles nunca se restan de la base RESICO.
+    fila = 23
+    ws.cell(fila, 1, "CONTROL INFORMATIVO — DECLARACIONES, CFDI Y DEDUCIBLES 2025")
+    estilo(ws, f"A{fila}", TITULO, negrita=True)
+    ws[f"A{fila}"].font = Font(bold=True, color="FFFFFF")
+    declaraciones = (fuentes or {}).get("declaraciones") or {}
+    cfdi = (fuentes or {}).get("cfdi") or {}
+    ded = (fuentes or {}).get("deducibles") or {}
+    sin_dato = "Sin dato local: ejemplo ilustrativo"
+    filas_control = [
+        ("Meses procesados (mayo-diciembre)",
+         declaraciones.get("meses_procesados", sin_dato)),
+        ("ISR pagado documentado (no altera el cálculo)",
+         declaraciones.get("isr_pagado", sin_dato)),
+        ("Archivos CFDI (control informativo)", cfdi.get("archivos", sin_dato)),
+        ("Total CFDI (control informativo)", cfdi.get("total", sin_dato)),
+        ("Ingreso anual declarado (manda)", f"={NOMBRE_INGRESO_ANUAL}"),
+        ("Diferencia CFDI menos declarado (solo control)",
+         "=B27-B28" if cfdi.get("total") is not None else sin_dato),
+        ("Archivos deducibles", ded.get("archivos", sin_dato)),
+        ("Nota", "El total de CFDI no sustituye al ingreso declarado; los deducibles "
+                 "no reducen la base RESICO (Art. 113-E)."),
+    ]
+    for offset, (etiqueta, valor) in enumerate(filas_control, fila + 1):
+        ws.cell(offset, 1, etiqueta)
+        estilo(ws, f"A{offset}", GRIS, negrita=True, alineacion="left")
+        ws.cell(offset, 2, valor)
+        estilo(ws, f"B{offset}", AZUL if isinstance(valor, str) and valor.startswith("=")
+               else AMARILLO, alineacion="left")
+        ws[f"B{offset}"].alignment = Alignment(wrap_text=True, vertical="top")
+    ws.row_dimensions[fila + 8].height = 42
+
     ancho(ws, {"A": 38, "B": 26, "C": 56, "D": 62, "E": 22, "F": 42})
     return ws
 
@@ -718,7 +1258,7 @@ def _numero(valor):
     return float(valor)
 
 
-def leer_constancias(ruta_csv):
+def leer_constancias(ruta_csv, anio=2025):
     """Lee un CSV de comparativa y devuelve las filas de 'Captura de constancias'.
 
     La ruta puede ser el CSV de ejemplo versionado o un CSV local ignorado.
@@ -731,7 +1271,7 @@ def leer_constancias(ruta_csv):
             saldo = _numero(fila.get("saldo_promedio_diario"))
             filas.append({
                 "A": i,
-                "B": 2025,
+                "B": anio,
                 "C": fila.get("institucion", ""),
                 "D": fila.get("tipo_institucion", ""),
                 "E": fila.get("producto", ""),
@@ -750,52 +1290,123 @@ def leer_constancias(ruta_csv):
     return filas
 
 
+def _anio_arg(valor):
+    return int(valor) if valor in ("2025", "2026") else valor
+
+
+def rutas_salida(year, out):
+    """Resuelve las rutas de salida para uno o ambos ejercicios."""
+    anios = ANIOS if year == "both" else (int(year),)
+    base = Path(out)
+    if base == OUT:
+        return {anio: OUT.with_name(f"plantilla_{anio}.xlsx") for anio in anios}
+    if year == "both":
+        return {anio: base.with_name(f"{base.stem}_{anio}{base.suffix}") for anio in anios}
+    return {int(year): base}
+
+
 def parse_args(argv=None):
     parser = argparse.ArgumentParser(
-        description="Genera el libro de ISR por intereses desde un CSV de constancias.")
+        description="Genera libros de ISR por intereses desde un CSV de constancias.")
     parser.add_argument(
-        "--data", type=Path, default=DATA_EJEMPLO,
-        help="CSV de constancias (por defecto, el ejemplo sanitizado versionado).")
+        "--year", type=_anio_arg, choices=(2025, 2026, "both"), default="both",
+        help="Ejercicio del libro: 2025 o 2026 generan un libro de 11 hojas solo con "
+             "los parámetros de ese año; 'both' (por defecto) genera ambos libros "
+             "(plantilla_2025.xlsx y plantilla_2026.xlsx). Con 'both' y --out se "
+             "escriben <nombre>_2025.xlsx y <nombre>_2026.xlsx en la misma carpeta.")
     parser.add_argument(
-        "--out", type=Path, default=OUT,
-        help="Ruta del libro .xlsx a generar (por defecto, plantilla/plantilla_isr_intereses.xlsx).")
-    return parser.parse_args(argv)
+        "--data", type=Path, default=None,
+        help="CSV de constancias (por defecto, el ejemplo sanitizado versionado). "
+             "Si se da un CSV propio y no se indica --out, la salida va a salidas/.")
+    parser.add_argument(
+        "--out", type=Path, default=None,
+        help="Ruta del libro .xlsx (por defecto, plantilla/plantilla_<ejercicio>.xlsx; "
+             "con --year both, plantilla/plantilla_2025.xlsx y plantilla_2026.xlsx).")
+    parser.add_argument(
+        "--compat", choices=("excel", "libreoffice"), default="excel",
+        help="Sintaxis de escritura de fórmulas: 'excel' (por defecto) o 'libreoffice', "
+             "que califica las referencias a 'Captura de constancias' y "
+             "'Clasificación de inversiones' para Calc sin cambiar la lógica fiscal.")
+    args = parser.parse_args(argv)
+    if args.data is None:
+        args.data = DATA_EJEMPLO
+    if args.out is None:
+        args.out = OUT
+    return args
 
 
-def main(argv=None):
-    args = parse_args(argv)
-    datos = leer_constancias(args.data)
+def construir_libro(anio, datos, compat="excel", catalogo=None, fuentes=None):
+    """Arma el libro de 11 hojas de un ejercicio, sin mezclar parámetros.
+
+    `catalogo=None` conserva los placeholders públicos; una lista de filas
+    produce el catálogo local con entidad/RFC de los XML de constancias.
+    `fuentes=None` conserva los supuestos ilustrativos: nunca activa la lectura
+    de declaraciones, CFDI ni deducibles reales.
+    """
     wb = Workbook()
-    hoja_inicio(wb)
-    hoja_matriz(wb)
-    hoja_parametros(wb, 2025)
-    hoja_parametros(wb, 2026)
-    hoja_captura(wb, datos)
-    hoja_clasificacion(wb)
-    hoja_catalogo(wb)
-    for anio, regimen, ingresos, ded, prov, ret_emp, intereses, ret_int in ESCENARIOS:
-        hoja_escenario(wb, anio, regimen, ingresos, ded, prov, ret_emp, intereses, ret_int)
-    hoja_comparador(wb)
-    hoja_pruebas(wb)
+    hoja_inicio(wb, anio, fuentes)
+    hoja_matriz(wb, anio)
+    hoja_parametros(wb, anio)
+    hoja_captura(wb, datos, anio)
+    hoja_clasificacion(wb, anio)
+    hoja_catalogo(wb, catalogo)
+    for anio_e, regimen, ded, prov, ret_emp, ret_int in ESCENARIOS:
+        if anio_e == anio:
+            hoja_escenario(wb, anio_e, regimen, ded, prov, ret_emp, ret_int, fuentes)
+    hoja_comparador(wb, anio)
+    hoja_pruebas(wb, anio, fuentes)
 
-    anadir_nombre(wb, "LimitePagoDefinitivo", "Parámetros fiscales 2025", "$B$11")
-    anadir_nombre(wb, "LimiteNoDeclarar", "Parámetros fiscales 2025", "$B$12")
+    if compat == "libreoffice":
+        ajustar_formulas_para_calc(wb)
+
+    anadir_nombre(wb, "LimitePagoDefinitivo", f"Parámetros fiscales {anio}", "$B$11")
+    anadir_nombre(wb, "LimiteNoDeclarar", f"Parámetros fiscales {anio}", "$B$12")
+    anadir_nombre(wb, NOMBRE_INGRESO_ANUAL, "Inicio y guía", f"$B${FILA_INGRESO_UNICO}")
+    anadir_nombre(wb, NOMBRE_INTERES_REAL, "Inicio y guía", f"$B${FILA_INTERES_UNICO}")
 
     for ws in wb.worksheets:
         ws.sheet_properties.pageSetUpPr.fitToPage = True
         ws.protection.sheet = True
         ws.protection.enable()
-        # Desbloquear entradas en captura y clasificacion
+        # En openpyxl True = operación prohibida. False permite ensanchar
+        # columnas, ajustar filas y cambiar formato sin tocar los valores.
+        ws.protection.formatColumns = False
+        ws.protection.formatRows = False
+        ws.protection.formatCells = False
         if ws.title == "Captura de constancias":
-            desbloquear(ws, [f"{get_column_letter(c)}{r}" for r in range(5, 35) for c in range(1, 26)])
+            desbloquear(ws, [f"{get_column_letter(c)}{r}" for r in range(5, 35)
+                             for c in range(1, 26) if c not in (17, 18)])
+            bloquear(ws, [f"{col}{r}" for r in range(5, 35)
+                          for col in ("Q", "R", "Z", "AA")])
         if ws.title == "Clasificación de inversiones":
             desbloquear(ws, ["B2"])
         if ws.title == "Catálogo de instituciones":
             desbloquear(ws, [f"{get_column_letter(c)}{r}" for r in range(5, 25) for c in range(1, 8)])
+    return wb
 
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(args.out)
-    print(f"Generado: {args.out} ({len(wb.worksheets)} hojas) desde {args.data}")
+
+def es_csv_ejemplo(ruta):
+    """El CSV de ejemplo versionado nunca debe activar la lectura de XML reales."""
+    return Path(ruta).resolve() == DATA_EJEMPLO.resolve()
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    base = args.out
+    if args.data != DATA_EJEMPLO and base == OUT:
+        base = ROOT / "salidas" / "plantilla_isr_intereses.xlsx"
+    for anio, destino in rutas_salida(args.year, base).items():
+        datos = leer_constancias(args.data, anio)
+        catalogo = None
+        fuentes = None
+        if not es_csv_ejemplo(args.data):
+            catalogo = construir_catalogo_local(datos, args.data.resolve().parent)
+            if anio == 2025:
+                fuentes = leer_fuentes_locales(args.data)
+        wb = construir_libro(anio, datos, args.compat, catalogo=catalogo, fuentes=fuentes)
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        wb.save(destino)
+        print(f"Generado: {destino} ({len(wb.worksheets)} hojas, ejercicio {anio}) desde {args.data}")
 
 
 if __name__ == "__main__":

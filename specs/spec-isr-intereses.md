@@ -3,7 +3,7 @@
 ## Objetivo
 Estimar, de forma auditable y sin macros ni enlaces externos, el ISR anual de una persona física, el ISR incremental atribuible a intereses de inversión, las retenciones acreditables y el saldo a cargo o a favor.
 
-Esta spec base consolida los tres deltas aprobados e implementados `privacidad-datos`, `parametros-anexo8` y `catalogo-instituciones-y-estados` (cerrados el 2026-12-02). Los deltas permanecen como registro histórico en `specs/SPEC-privacidad-datos.md`, `specs/SPEC-parametros-anexo8.md` y `specs/SPEC-catalogo-instituciones-y-estados.md`; esta especificación es la única fuente de verdad vigente.
+Esta spec base consolida los tres deltas aprobados e implementados `privacidad-datos`, `parametros-anexo8` y `catalogo-instituciones-y-estados` (cerrados el 2026-12-02) y los seis deltas aprobados e implementados de la Fase 4 —`anios-separados`, `libreoffice-compat`, `proteccion-edicion`, `regimenes-mismos-ingresos`, `catalogo-entidades` y `declaraciones-resico-2025` (cerrados el 2026-12-03). Los deltas permanecen como registro histórico en `specs/SPEC-privacidad-datos.md`, `specs/SPEC-parametros-anexo8.md`, `specs/SPEC-catalogo-instituciones-y-estados.md`, `specs/SPEC-anios-separados.md`, `specs/SPEC-libreoffice-compat.md`, `specs/SPEC-proteccion-edicion.md`, `specs/SPEC-regimenes-mismos-ingresos.md`, `specs/SPEC-catalogo-entidades.md` y `specs/SPEC-declaraciones-resico-2025.md`; esta especificación es la única fuente de verdad vigente.
 
 ## Alcance
 - Ejercicios 2025 y 2026 con parámetros independientes.
@@ -12,44 +12,72 @@ Esta spec base consolida los tres deltas aprobados e implementados `privacidad-d
 - Las constancias y estados de cuenta reales se procesan únicamente en local; ningún dato sensible se versiona.
 - No constituye declaración oficial ni asesoría fiscal.
 
-## Hojas (15)
+## Libros por ejercicio (11 hojas cada uno)
+Se generan dos libros, uno por ejercicio, con `scripts/build_workbook.py --year 2025|2026`. Cada libro contiene solo los parámetros, tasas, tarifas y reglas vigentes de ese ejercicio:
+
 1. Inicio y guía
 2. Matriz jurídica y criterios
-3. Parámetros fiscales 2025
-4. Parámetros fiscales 2026
-5. Captura de constancias
-6. Clasificación de inversiones
-7. 2025 RESICO
-8. 2025 Sueldos
-9. 2025 Actividad empresarial
-10. 2026 RESICO
-11. 2026 Sueldos
-12. 2026 Actividad empresarial
-13. Comparador de escenarios
-14. Pruebas y validación
-15. Catálogo de instituciones
+3. Parámetros fiscales del ejercicio
+4. Captura de constancias
+5. Clasificación de inversiones
+6. Catálogo de instituciones
+7. `<ejercicio>` RESICO
+8. `<ejercicio>` Sueldos
+9. `<ejercicio>` Actividad empresarial
+10. Comparador de escenarios
+11. Pruebas y validación
 
-## Generación del libro y procedencia de datos
-- `scripts/build_workbook.py` acepta `--data RUTA_CSV` y `--out RUTA_XLSX` (ambas opciones opcionales); la lógica fiscal queda intacta.
-  - **Sin `--data`**: genera el libro publicable desde `entradas/constancias/2025/comparativa.example.csv` (versionado, con la misma cabecera que `comparativa.csv` y filas ficticias etiquetadas como "Ejemplo ilustrativo"). Es la única variante que se versiona.
+El libro único histórico de 15 hojas (con parámetros y escenarios de ambos ejercicios juntos) se conserva únicamente como referencia de compatibilidad en `scripts/verify_workbook.py`; ya no es el entregable publicable. Ningún valor de 2025 se reutiliza en 2026 sin fuente propia del ejercicio (0.50 % en 2025, 0.90 % en 2026).
+
+## Generación de los libros y procedencia de datos
+- `scripts/build_workbook.py` acepta `--data RUTA_CSV`, `--out RUTA_XLSX` y `--year 2025|2026|both` (todas opcionales); la lógica fiscal queda intacta.
+  - **Sin `--data`**: genera los libros publicables desde `entradas/constancias/2025/comparativa.example.csv` (versionado, con la misma cabecera que `comparativa.csv` y filas ficticias etiquetadas como "Ejemplo ilustrativo"). Es la única variante que se versiona.
   - **Con `--data RUTA_CSV`**: lee un CSV local ignorado con la estructura de `comparativa.csv` y produce el libro con datos reales únicamente en `salidas/` (ignorado por Git) mediante `--out`.
-- El libro publicable `plantilla/plantilla_isr_intereses.xlsx` se regenera desde el CSV de ejemplo, sin datos sensibles; está ignorado por Git y no se versiona (Opción B aprobada por el humano).
+  - **`--year 2025` o `--year 2026`**: genera un solo libro de 11 hojas del ejercicio elegido; `--year both` (por defecto) genera ambos.
+  - **`--compat libreoffice`** (o `--compat excel`, por defecto): elige la sintaxis de escritura de las fórmulas sin alterar los resultados; ver la sección de compatibilidad.
+- Los libros publicables `plantilla/plantilla_2025.xlsx` y `plantilla/plantilla_2026.xlsx` se regeneran desde el CSV de ejemplo, sin datos sensibles; están ignorados por Git y no se versionan (Opción B aprobada por el humano). El antiguo `plantilla/plantilla_isr_intereses.xlsx` queda solo como referencia histórica.
 - `docs/constancias_2025.example.md` (versionado y sanitizado) documenta la estructura del documento; `scripts/render_constancias.py` lee el CSV local ignorado y regenera `docs/constancias_2025.md` (ignorado), sin subirlo.
-- `.gitignore` cubre `entradas/constancias/`, `entradas/estados_de_cuenta/`, `salidas/` y `docs/constancias_2025.md`. El flujo de generación con datos reales en local y con el CSV de ejemplo debe documentarse en `README.md` sin incluir datos sensibles.
+- `.gitignore` cubre `entradas/constancias/`, `entradas/estados_de_cuenta/`, `entradas/declaraciones/`, `entradas/cfdi/`, `entradas/deducibles/`, `salidas/` y `docs/constancias_2025.md`. El flujo de generación con datos reales en local y con el CSV de ejemplo debe documentarse en `README.md` sin incluir datos sensibles.
 - Ningún RFC, monto real ni institución concreta procedente de constancias o estados de cuenta aparece en archivos versionados.
 
 ## Catálogo de instituciones y clasificación por entidad + periodo
-- La hoja 15 "Catálogo de instituciones" es una referencia de **entidad pagadora + periodo**, no una fuente de cálculo: columnas `Marca`, `Tipo`, `Entidad legal`, `RFC de la entidad`, `Vigencia desde`, `Vigencia hasta` y `Notas`.
+- La hoja "Catálogo de instituciones" (presente en cada libro por ejercicio) es una referencia de **entidad pagadora + periodo**, no una fuente de cálculo: columnas `Marca`, `Tipo`, `Entidad legal`, `RFC de la entidad`, `Vigencia desde`, `Vigencia hasta` y `Notas`.
+- Con datos reales, el generador lee los XML de `entradas/constancias/2025/` y extrae `RfcE` y `NomDenRazSocE` del emisor como RFC y entidad legal; la marca comercial (incluida "Nu") y el periodo quedan como columnas separadas y no deciden el régimen. El RFC es de la entidad pagadora, no del contribuyente.
+- El catálogo con datos extraídos se genera **solo en libros locales con datos reales** (`salidas/`, ignorado); la versión pública conserva los placeholders y el marcador "Pendiente de completar".
 - La clasificación fiscal depende de la entidad legal que paga y del ejercicio, no de la marca comercial. La agrupación de saldos se hace por entidad legal conforme al Art. 96 del Reglamento de la LISR (fuente secundaria; cotejar con el texto oficial del DOF si se exige fuente primaria estricta). Nunca se suman globalmente SOFIPO/SOCAP jurídicamente distintas.
 - Todo dato no confirmado (RFC, razón social exacta o fechas de vigencia) se escribe literalmente como "Pendiente de completar"; no se inventan valores ni se copian datos de constancias o estados de cuenta reales.
 - Nu se documenta solo como nota textual: etapa SOFIPO y etapa como banco desde el 6 de agosto de 2026 (fecha reportada), marcada como **"requiere verificación con fuente oficial"**. Sin lógica que altere el régimen ni automatice el cambio de clasificación.
 - El catálogo no contiene fórmulas de cálculo, no dictamina exención y no calcula el excedente del límite SOFIPO; apoya únicamente la trazabilidad de la clasificación por entidad/periodo.
 
+## Compatibilidad con LibreOffice Calc
+- La opción `--compat libreoffice` ajusta la forma de escribir las fórmulas: califica las referencias a "Captura de constancias" y "Clasificación de inversiones" con el **nombre completo de la hoja entre comillas**, evitando los alias acortados que Calc no resuelve y los errores `#NAME?`.
+- Al abrir en Calc el libro generado con `--compat libreoffice`, "Clasificación de inversiones" muestra texto ("Potencialmente exento", "Requiere revisión", etc.) y no `#NAME?`; los escenarios y el comparador también recalculan sin errores.
+- No se eliminan fórmulas ni se pegan resultados como valores: la lógica fiscal, las tasas y las tarifas son idénticas a las del libro para Excel. `README.md` indica qué archivo usar según el programa.
+
+## Protección y edición de formato
+- La protección de hoja permite `formatColumns`, `formatRows` y `formatCells`: se pueden ensanchar columnas, ajustar la altura de filas y cambiar colores o fuentes sin alterar los cálculos.
+- Las celdas con fórmulas permanecen bloqueadas; si por compatibilidad se desactivara la protección, la leyenda de "Inicio y guía" advierte visiblemente que las fórmulas no deben editarse.
+- La leyenda de "Inicio y guía" explica qué se puede cambiar y que las celdas azules (fórmulas) no se editan ni se sobreescriben con valores.
+
+## Celdas únicas de ingreso y de interés
+- En cada libro por ejercicio, "Inicio y guía" contiene una **celda editable única** para "Ingreso anual de la actividad" (**B16**, nombre de rango `IngresoAnual`) y otra para "Interés real gravado" (**B17**, nombre de rango `InteresRealCapturado`).
+- B10 de RESICO, Sueldos y Actividad empresarial es la fórmula `=IngresoAnual` y B7 de las tres hojas es `=InteresRealCapturado`: el interés proviene de una sola fuente, sin duplicar el valor. Al cambiar la celda única de ingreso se actualizan los tres escenarios con el mismo ingreso base y el mismo interés.
+- B15 ("Base gravable sin intereses") sigue siendo una celda calculada (fórmula), no de captura; la leyenda lo aclara y la captura se hace únicamente en las celdas únicas.
+- No cambia el cálculo de cada régimen y no se aplica la tasa RESICO a los intereses: el bloque de intereses del Cap. VI se mantiene independiente del bloque de actividad.
+
+## Declaraciones, CFDI y deducibles de RESICO 2025
+- Se leen sin reordenar ni renombrar `entradas/declaraciones/2025/41_mayo` … `48_diciembre` (acuse o línea de captura), `entradas/cfdi/2025/` y `entradas/deducibles/2025/`; las tres carpetas están ignoradas por Git y solo se consultan en local.
+- De las declaraciones se extraen el ingreso mensual y el ISR pagado de mayo a diciembre; el ingreso anual consolidado alimenta la celda única `IngresoAnual` de "Inicio y guía" cuando los archivos existen, y el ISR pagado queda documentado sin cambiar la lógica fiscal.
+- El total de CFDI se contrasta con el ingreso declarado **solo como control informativo**: manda el dato declarado, no el CFDI.
+- Los deducibles se usan únicamente en los escenarios de Sueldos y Actividad empresarial y en deducciones personales con su límite legal `MIN(5 × UMA_anual, 15 % × ingresos)`; **nunca reducen la base RESICO** (Art. 113-E, sin deducción alguna). Sin datos reales, el libro público conserva supuestos marcados como ilustrativos; no se inventan datos si falta un mes.
+- La decisión de no presentar la declaración anual 2025, basada en pagos mensuales oportunos, queda registrada como **criterio sujeto a validación** (RMF 3.13.8 y Cap. VI), no como hecho confirmado; depende de la tarea humana H1 y no se automatiza.
+- Estas reglas siguen marcadas "Requiere revisión"/"Pendiente de validar" y no generan fórmula ni dictamen automático.
+
 ## Parámetros fiscales por ejercicio
 - Las tarifas anuales del Art. 152/LISR para 2025 y 2026 están verificadas, separadas y no se cambian.
 - Las tarifas mensuales (Art. 96 LISR) y de pagos provisionales de actividad empresarial (Art. 106 LISR) se documentan en `docs/parametros.md`, por ejercicio y por separado, con las cuatro columnas por tramo (límite inferior, límite superior, cuota fija y porcentaje marginal), fuente (Anexo 8 de cada RMF) y fecha de verificación.
 - Ningún valor de 2025 se reutiliza en 2026 sin verificación documentada; `docs/parametros.md` incluye la comparación entre ambos ejercicios.
-- Si el libro no utiliza una tarifa para su cálculo, esta se documenta como referencia en `docs/parametros.md` y no se parametriza en hojas nuevas; las hojas de parámetros existentes siguen separadas por ejercicio.
+- Si el libro no utiliza una tarifa para su cálculo, esta se documenta como referencia en `docs/parametros.md` y no se parametriza en hojas nuevas; las hojas de parámetros siguen separadas por ejercicio, una por libro.
 
 ## Matriz jurídica y reglas RMF
 - La matriz (`docs/matriz_juridica.md`) documenta 3.13.7, 3.13.8, 3.16.3, 3.16.6, 3.16.10, 3.16.12, 3.16.13, 3.17.1, 3.17.2 y 3.17.3, con texto clave, ejercicio, URL oficial y aplicación en Excel.
@@ -101,7 +129,8 @@ Esta spec base consolida los tres deltas aprobados e implementados `privacidad-d
 - No se sube información sensible a ningún archivo versionado.
 - La clasificación por entidad + periodo del catálogo es solo referencia: no automatiza el exceso del límite SOFIPO (sin prorrateo ni gravamen proporcional) ni el cambio de Nu a banco (requiere verificación con fuente oficial).
 - Los estados resueltos/cerrados (agrupación por entidad, conversión UMA y criterio por entidad para SOFIPO distintas) no introducen fórmulas ni dictámenes automáticos; H1 sigue pendiente y no se automatiza.
+- Los seis deltas de la Fase 4 quedan integrados sin contradicción con los tres anteriores; la decisión anual 2025 y el resto de reglas pendientes siguen sujetas a validación humana y no se automatizan.
 
 ## Pruebas
 Ver `tests/casos_prueba.csv`. Casos: por debajo / en el límite / por encima del límite, saldo a favor, saldo a cargo, pérdida por inflación, pago definitivo, RESICO con intereses, cambio de ejercicio.
-Verificación del libro: `.venv/bin/python scripts/verify_workbook.py` (15 hojas, incluida "Catálogo de instituciones") y `.venv/bin/pytest -q` en verde; las tarifas y reglas documentadas se cotejan contra `docs/parametros.md` y `docs/matriz_juridica.md`.
+Verificación de los libros: generar ambos con `scripts/build_workbook.py --year 2025` y `--year 2026` desde el CSV de ejemplo y ejecutar `.venv/bin/python scripts/verify_workbook.py <libro> --year <ejercicio>` sobre cada uno (11 hojas por libro, incluidas "Catálogo de instituciones", las celdas únicas y las fuentes D6 documentadas como pendientes). Sin argumentos, el verificador audita ambos libros publicables. `.venv/bin/pytest -q` en verde; las tarifas y reglas documentadas se cotejan contra `docs/parametros.md` y `docs/matriz_juridica.md`. El libro histórico de 15 hojas se conserva solo como referencia de compatibilidad del verificador.

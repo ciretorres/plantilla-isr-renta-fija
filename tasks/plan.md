@@ -156,3 +156,86 @@ La lógica fiscal ya auditada no se modifica: no se prorratea el excedente SOFIP
 2. El encabezado del delta conserva `Status: proposed` aunque el humano aprobó su contenido. Se asume marcarlo `implemented` en C8 sin reescribir el historial; confirmar si se prefiere otro rótulo.
 3. En `scripts/build_workbook.py`, la fila "5 × UMA anual" de los parámetros aún dice "para SOFIPO es interpretación no confirmada" y su estado es "Parcial", mientras el delta da por cerrada la conversión salario mínimo → UMA y deja solo el exceso como advertencia. No se agrega una tarea para cambiar esa nota: ¿se ajusta dentro de C5 o se difiere?
 4. Los puntos restantes de `docs/estado_validacion.md` (Sociedades financieras comunitarias, facilidad $20,000 para 2026, criterios SAT de acreditamiento, constancia única con dos productos, saldos promedio parciales o no extraíbles) permanecen como "Requiere revisión" y siguen dependiendo de H1. La Fase 3 no los automatiza.
+
+## Fase 4 — uso real, compatibilidad y declaraciones 2025
+
+El humano aprobó los seis deltas `anios-separados`, `libreoffice-compat`, `proteccion-edicion`, `regimenes-mismos-ingresos`, `catalogo-entidades` y `declaraciones-resico-2025`, así como el capability map actualizado. Esta sección se **agrega** al plan existente: no reescribe las Fases 1, 2 y 3 ni sus tareas P1–P6, A1–A5 y C1–C8 (todas `[x]`) ni la tarea H1 (`[ ]`, no automatizable). Las recomendaciones de todas las preguntas abiertas quedan aceptadas y se registran como decisiones, no como requisitos nuevos.
+
+### Estado previo (Fase 4)
+
+- P1–P6, A1–A5 y C1–C8 completados y auditados; CP1–CP8 superados.
+- `specs/spec-isr-intereses.md` es la única fuente de verdad vigente. Sigue en pie la Opción B: los libros sanitizados se regeneran y no se versionan.
+- H1 sigue `[ ]` y no automatizable. Los puntos bajo "Pendiente de validar" en `docs/estado_validacion.md` permanecen como "Requiere revisión".
+- Los XML, PDF, CSV y las carpetas de declaraciones, CFDI y deducibles se leen solo en local; ningún dato sensible se versiona ni se transcribe en `tasks/`.
+
+### Componentes y dependencias (Fase 4)
+
+| Tarea | Módulo | Depende de | Entregable | Orden |
+|---|---|---|---|---|
+| D1 | `anios-separados` | — | Generador con `--year 2025|2026`; dos libros con menos hojas; salidas locales ignoradas y libros públicos sanitizados; README/arquitectura al final | 1 |
+| D2 | `libreoffice-compat` | D1 | Opción `--compat libreoffice` (o equivalente); sin `#NAME?` en "Clasificación de inversiones"; verificación headless si está disponible; sin cambiar lógica fiscal | 2 (paralelo con D3) |
+| D3 | `proteccion-edicion` | D1 | Protección que permite `formatColumns`/`formatRows`; fórmulas bloqueadas si es posible en Calc; leyenda actualizada | 3 (paralelo con D2) |
+| D4 | `regimenes-mismos-ingresos` | D1 | Celda editable única de ingreso anual → B10 de RESICO/Sueldos/Actividad; celda única de interés → B7; B15 queda como fórmula | 4 |
+| D5 | `catalogo-entidades` | D1 | `RfcE` y `NomDenRazSocE` de XML locales; marca Comercial/Nu separada; "Pendiente de completar" si falta dato; solo en libros locales | 5 |
+| D6 | `declaraciones-resico-2025` | D1 + D4 | Ingreso e ISR de mayo–diciembre a la celda única; CFDI solo como control; deducibles solo en Sueldos/Actividad y deducciones personales; decisión de no anual como pendiente | 6 |
+| D7 | verificación final | D1–D6 | `pytest`, verificación de ambos libros, `git status` sin datos sensibles, integración de los seis deltas y marcado como `implemented` conservando historial | 7 |
+
+Interfaces (según `specs/capability-map.md`):
+- D1 expone `scripts/build_workbook.py --year 2025|2026`; produce los libros con datos reales en `salidas/` (ignorados) y los libros públicos sanitizados desde `comparativa.example.csv`.
+- D2 solo cambia la sintaxis/recalc de las fórmulas; no la lógica fiscal.
+- D4 consume una celda editable única por ejercicio y la refleja en las tres hojas de régimen.
+- D5 es solo referencia: no calcula ni dictamina.
+- D6 lee archivos locales ignorados; no sube ningún dato.
+
+### Orden de implementación (Fase 4)
+
+Secuencial por dependencia, con los paralelos indicados:
+
+1. D1 fija `--year`, reduce las hojas de cada libro, regenera los dos libros y **al final** actualiza `README.md` y `docs/arquitectura.md`.
+2. D2 y D3 se ejecutan **en paralelo** tras D1: D2 ajusta la escritura de fórmulas para Calc; D3 ajusta protección y leyenda. Ninguno toca tasas, tarifas ni resultados.
+3. D4 arranca tras D1: define la celda única de ingreso y la de interés en "Inicio y guía" y las conecta con las tres hojas de régimen.
+4. D5 arranca tras D1: extrae entidad legal y RFC de los XML locales; el libro público conserva placeholders.
+5. D6 arranca tras D1 y D4: consume la celda única y alimenta el escenario 2025 con las declaraciones reales.
+6. D7 cierra e integra los seis deltas en la spec base y marca cada delta como `implemented` sin borrar su historial.
+
+No se modifica la lógica fiscal ya auditada (tarifa anual, RESICO, exención SOFIPO/SOCAP) y no se automatiza ninguna regla pendiente.
+
+### Paralelo vs secuencial (Fase 4)
+
+- **En paralelo:** D2 y D3 (tras D1; archivos de fórmulas y protección/leyenda, sin dependencia entre sí).
+- **Secuencial:** D1 primero; D4 y D5 después de D1; D6 después de D1 + D4; D7 al final, tras D1–D6.
+- **Respecto a fases anteriores:** la Fase 4 arranca solo con CP8 cerrado (Fase 3 integrada y C1–C8 auditados), igual que la Fase 3 arrancó tras CP5.
+
+### Riesgos y mitigaciones (Fase 4)
+
+| Riesgo | Mitigación |
+|---|---|
+| Mezclar parámetros, tasas o reglas de 2025 y 2026 | `--year` obligatorio en cada generación; cada libro contiene solo su ejercicio; CP9 revisa las hojas de ambos |
+| `#NAME?` en Calc en la hoja de clasificación | Opción `--compat libreoffice`; verificación con LibreOffice headless si está disponible; nunca pegar resultados ni eliminar fórmulas |
+| La protección impida ensanchar columnas | Permitir `formatColumns`/`formatRows`; si Calc lo exige, desactivar protección con advertencia visible en la leyenda |
+| Duplicar ingreso o interés entre regímenes | Una sola celda editable por ejercicio para ingreso y otra para interés; B15 permanece como fórmula; revisión del diff |
+| Inventar RFC o razón social en el catálogo | Usar solo `RfcE`/`NomDenRazSocE` de XML locales; todo lo demás literalmente "Pendiente de completar"; solo en libros ignorados |
+| Subir declaraciones, CFDI o deducibles | `.gitignore` cubre las tres carpetas (confirmar sin duplicar); `git status --porcelain` y `git check-ignore` en CP10 |
+| Restar deducibles de la base RESICO | Regla explícita: Art. 113-E, sin deducción; deducibles solo en Sueldos/Actividad y deducciones personales con límite; revisión de fórmulas y pruebas |
+| Dar por correcta la decisión de no presentar la anual 2025 | Documentarla como "criterio sujeto a validación" (RMF 3.13.8 + Cap. VI) ligado a H1; nunca como hecho confirmado |
+| Transcription de valores sensibles a `tasks/` | Solo se nombran rutas y atributos (`RfcE`, `NomDenRazSocE`); los patrones de fuga se generan en local desde archivos ignorados |
+
+### Checkpoints de verificación (Fase 4)
+
+- **CP9 — libros separados y compatibles:** tras D1–D3. Existen los dos libros del ejercicio con menos hojas y solo sus parámetros; "Clasificación de inversiones" no muestra `#NAME?` en Calc (headless si está disponible); se pueden ensanchar columnas y la leyenda explica qué se puede editar; README y arquitectura describen ambos libros; `.venv/bin/python scripts/verify_workbook.py` y `.venv/bin/pytest -q` en verde; `git status --porcelain` sin datos reales.
+- **CP10 — datos reales y privacidad:** tras D4–D6. Las celdas únicas alimentan los tres regímenes y B15 sigue siendo fórmula; el catálogo con entidad/RFC existe solo en libros locales y el público conserva placeholders; la hoja 2025 RESICO toma el ingreso de mayo–diciembre con supuesto marcado si falta dato; CFDI solo como control; ningún deducible resta la base RESICO; la decisión de no anual aparece como pendiente de validación; las tres carpetas nuevas están ignoradas y `git status` está limpio. H1 sigue `[ ]`.
+- **CP11 — cierre e integración:** tras D7. `specs/spec-isr-intereses.md` integra los seis deltas sin contradicciones; cada delta queda `implemented` con fecha y contenido histórico conservado; el capability map refleja la aprobación; `pytest`, verificación de ambos libros y `git status` en verde; aprobación humana final. H1 sigue `[ ]`.
+
+### Decisiones registradas de preguntas abiertas (recomendaciones aceptadas)
+
+- `anios-separados`: nombres `plantilla_2025.xlsx` y `plantilla_2026.xlsx`.
+- `libreoffice-compat`: adaptar sintaxis y verificar; si no basta, regenerar con LibreOffice headless.
+- `proteccion-edicion`: permitir formato y mantener las celdas de fórmula bloqueadas si es posible en Calc.
+- `regimenes-mismos-ingresos`: la celda única vive en "Inicio y guía".
+- `catalogo-entidades`: conservar la marca "Nu" como columna separada de la entidad legal.
+- `declaraciones-resico-2025`: leer los acuses/líneas de captura tal cual, sin reordenarlos; el CFDI es solo control, manda el dato declarado.
+- Opción B heredada (pregunta abierta 5 de Fase 1): los libros públicos sanitizados siguen regenerables y no versionados; no se decide aquí forzar su añadido.
+
+### Reglas pendientes — no automatizar
+
+Las siguientes reglas de `docs/estado_validacion.md` se documentan como pendientes y **nunca se convierten en tareas de automatización**; permanecen bajo la tarea humana H1 (`[ ]`): sociedades financieras comunitarias; facilidad $20,000 para 2026; criterios SAT específicos sobre acreditamiento; constancia única con dos productos; saldos promedio parciales o no extraíbles de forma confiable; y la decisión de no presentar la declaración anual 2025 (RMF 3.13.8 + Cap. VI) incorporada por D6. Tampoco se automatizan las advertencias acordadas: exceso del límite SOFIPO (sin gravamen proporcional) y la nota de Nu del 6 de agosto de 2026 ("requiere verificación con fuente oficial").

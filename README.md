@@ -15,7 +15,8 @@ Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de un
 
 | Ruta | Contenido |
 |---|---|
-| `plantilla/plantilla_isr_intereses.xlsx` | Libro generado de 15 hojas (autocontenido, sin macros ni enlaces externos) |
+| `plantilla/plantilla_2025.xlsx` | Libro publicable de 11 hojas del ejercicio 2025 (tasa 0.50 %, tarifas y reglas de 2025) |
+| `plantilla/plantilla_2026.xlsx` | Libro publicable de 11 hojas del ejercicio 2026 (tasa 0.90 %, tarifas y reglas de 2026) |
 | `docs/` | Matriz jurídica, parámetros, arquitectura, guía de uso, pruebas, limitaciones y extracción de constancias 2025 (`constancias_2025.md`) |
 | `specs/` | Especificación SDD aprobada |
 | `scripts/build_workbook.py` | Generador reproducible del libro con `openpyxl` |
@@ -27,38 +28,68 @@ Plantilla de Excel (`.xlsx`), en español y auditable, para estimar el ISR de un
 
 ## Uso rápido
 
-1. Abrir `plantilla/plantilla_isr_intereses.xlsx`.
-2. Leer **Inicio y guía**.
-3. Capturar las constancias en **Captura de constancias** (celdas amarillas).
-4. Revisar **Catálogo de instituciones** (hoja 15) como referencia de entidad legal + periodo para la clasificación.
-5. Revisar las seis hojas de escenarios y el **Comparador de escenarios**.
+1. Abrir `plantilla/plantilla_2025.xlsx` o `plantilla/plantilla_2026.xlsx` según el ejercicio que se vaya a estimar.
+2. Leer **Inicio y guía**: cada libro contiene solo los parámetros, tasas, tarifas y reglas de ese ejercicio (0.50 % en 2025, 0.90 % en 2026, cada uno con su fuente propia).
+3. Capturar las constancias en **Captura de constancias** (celdas amarillas) con el ejercicio del libro.
+4. Revisar **Catálogo de instituciones** (hoja 6) como referencia de entidad legal + periodo para la clasificación.
+5. Revisar las tres hojas de escenarios del ejercicio y el **Comparador de escenarios** (que compara RESICO, sueldos y actividad empresarial de ese año).
 6. Ejecutar las pruebas descritas en **Pruebas y validación**.
 
-## Catálogo de instituciones (hoja 15)
+## Catálogo de instituciones (hoja 6)
 
-El libro tiene **15 hojas**. La hoja 15, **"Catálogo de instituciones"**, es una referencia de entidad legal + periodo para clasificar por entidad pagadora y vigencia, no por marca comercial. Sus campos son `Marca`, `Tipo`, `Entidad legal`, `RFC de la entidad`, `Vigencia desde`, `Vigencia hasta` y `Notas`; no calcula ISR ni dictamina exenciones.
+Cada libro tiene **11 hojas**. La hoja 6, **"Catálogo de instituciones"**, es una referencia de entidad legal + periodo para clasificar por entidad pagadora y vigencia, no por marca comercial. Sus campos son `Marca`, `Tipo`, `Entidad legal`, `RFC de la entidad`, `Vigencia desde`, `Vigencia hasta` y `Notas`; no calcula ISR ni dictamina exenciones.
 
 Los datos no confirmados (RFC, razón social exacta y fechas de vigencia) se dejan como **"Pendiente de completar"**: no se inventan valores ni se copian datos de constancias. La nota de Nu registra la etapa SOFIPO y la etapa como banco desde el 6 de agosto de 2026 (fecha reportada) como **"requiere verificación con fuente oficial"**; ninguna lógica altera el régimen ni automatiza el cambio de clasificación.
 
 La validación profesional (H1) de los puntos "Pendiente de validar" sigue pendiente y no se automatiza.
 
-## Regenerar el libro
+## Regenerar los libros por ejercicio
+
+`scripts/build_workbook.py` acepta `--year 2025|2026|both`:
+
+- `--year 2025` genera `plantilla/plantilla_2025.xlsx` (11 hojas, solo parámetros de 2025).
+- `--year 2026` genera `plantilla/plantilla_2026.xlsx` (11 hojas, solo parámetros de 2026).
+- Sin `--year` (equivalente a `--year both`) se generan **ambos** libros; así siguen funcionando los comandos anteriores. Con `--out nombre.xlsx` y `both`, las salidas son `nombre_2025.xlsx` y `nombre_2026.xlsx` en la misma carpeta.
 
 ```sh
 uv venv .venv
 uv pip install --python .venv/bin/python -r scripts/requirements.txt
-.venv/bin/python scripts/build_workbook.py
-.venv/bin/python scripts/verify_workbook.py
+.venv/bin/python scripts/build_workbook.py --help
+.venv/bin/python scripts/build_workbook.py            # ambos libros
+.venv/bin/python scripts/verify_workbook.py           # verifica ambos
+.venv/bin/python scripts/verify_workbook.py plantilla/plantilla_2025.xlsx
+.venv/bin/python scripts/verify_workbook.py plantilla/plantilla_2026.xlsx
 .venv/bin/pytest -q
+```
+
+`scripts/verify_workbook.py` acepta la ruta de un libro y, opcionalmente, `--year` para exigir un ejercicio concreto. Comprueba las 11 hojas, las fórmulas nativas, los nombres de rango y los parámetros públicos del ejercicio; no compara contra datos de constancias reales.
+
+## Abrir el libro en Excel o en LibreOffice Calc
+
+`plantilla/plantilla_2025.xlsx` y `plantilla/plantilla_2026.xlsx` funcionan igual en **Excel** y en **LibreOffice Calc**: no hay un archivo distinto según el programa. Todas las fórmulas se escriben desde el generador con los nombres completos y entre comillas de las hojas (`'Captura de constancias'!` y `'Clasificación de inversiones'!`). Así Calc no muestra `#NAME?` y "Clasificación de inversiones", los escenarios y el comparador recalculan sin errores. No se eliminan fórmulas ni se pegan resultados: tasas, tarifas y reglas fiscales quedan idénticas.
+
+La opción `--compat libreoffice` se conserva por **retrocompatibilidad** con invocaciones anteriores: es una operación neutra (no-op) que genera exactamente el mismo libro que por defecto.
+
+```sh
+.venv/bin/python scripts/build_workbook.py --year 2025 --compat libreoffice --out plantilla/plantilla_2025.xlsx
+.venv/bin/python scripts/verify_workbook.py plantilla/plantilla_2025.xlsx --compat libreoffice
+```
+
+Si `soffice` está disponible, se puede recalcular en modo headless y comprobar que el libro por defecto no muestra `#NAME?`:
+
+```sh
+soffice -env:UserInstallation=file:///tmp/perfil_calc_isr --headless \
+  --convert-to xlsx:"Calc MS Excel 2007 XML" --outdir /tmp/recalc_isr \
+  plantilla/plantilla_2025.xlsx
 ```
 
 ## Flujo de generación local (datos personales)
 
-El generador `scripts/build_workbook.py` acepta `--data RUTA_CSV` y `--out RUTA_XLSX`. El CSV `entradas/constancias/2025/comparativa.example.csv` está **sanitizado y versionado**: usa la misma cabecera que el archivo real, con filas ficticias etiquetadas como "Ejemplo ilustrativo" y sin el identificador fiscal ni los montos reales.
+El generador `scripts/build_workbook.py` acepta `--year`, `--data RUTA_CSV` y `--out RUTA_XLSX`. El CSV `entradas/constancias/2025/comparativa.example.csv` está **sanitizado y versionado**: usa la misma cabecera que el archivo real, con filas ficticias etiquetadas como "Ejemplo ilustrativo" y sin el identificador fiscal ni los montos reales.
 
 ### Libro publicable (sin `--data`)
 
-Sin `--data`, el generador lee el CSV de ejemplo y escribe `plantilla/plantilla_isr_intereses.xlsx`: es el **libro publicable**, sin datos sensibles. Ese libro está ignorado por Git y se regenera con:
+Sin `--data`, el generador lee el CSV de ejemplo y escribe `plantilla/plantilla_2025.xlsx` y `plantilla/plantilla_2026.xlsx`: son los **libros publicables**, sin datos sensibles. Están ignorados por Git (Opción B) y se regeneran con:
 
 ```sh
 .venv/bin/python scripts/build_workbook.py
@@ -70,10 +101,16 @@ Sin `--data`, el generador lee el CSV de ejemplo y escribe `plantilla/plantilla_
 Los datos personales se leen únicamente en local desde `entradas/constancias/2025/comparativa.csv` (carpeta ignorada). Para generar un libro con datos reales, indica `--data` y dirige la salida a `salidas/` (también ignorada):
 
 ```sh
-.venv/bin/python scripts/build_workbook.py \
+.venv/bin/python scripts/build_workbook.py --year 2025 \
   --data entradas/constancias/2025/comparativa.csv \
-  --out salidas/plantilla_isr_intereses_2025.xlsx
+  --out salidas/plantilla_2025.xlsx
+
+.venv/bin/python scripts/build_workbook.py --year 2026 \
+  --data entradas/constancias/2025/comparativa.csv \
+  --out salidas/plantilla_2026.xlsx
 ```
+
+Si se omiten `--year` y `--out`, con `--data` se generan ambos libros en `salidas/`; en todos los casos los libros con datos reales quedan dentro de `salidas/` (ignorado).
 
 ### Extracción de constancias en Markdown
 
